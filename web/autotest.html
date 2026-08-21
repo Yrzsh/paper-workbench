@@ -1,0 +1,1937 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>论文工作台 Paper Workbench</title>
+<style>
+/* ═══════════ DSH Design System (dsw tokens · light-first) ═══════════ */
+:root{
+  --bg:#f9fafb;--bg2:#f9fafb;--panel:#ffffff;--card:#ffffff;--card2:#f5f6f7;--card3:#ebedf2;
+  --line:rgba(0,0,0,.04);--line2:rgba(0,0,0,.10);--line3:rgba(0,0,0,.12);
+  --fg:#0f1115;--dim:#61666b;--dim2:#81858c;
+  --acc:#567ffe;--acc2:#679efe;--acc-soft:rgba(38,49,72,.06);--acc-soft2:rgba(38,49,72,.10);
+  --ok:#22c55e;--warn:#f59e0b;--danger:#ef4444;--violet:#8250df;
+  --brand:#0f1115;--brand-hover:#33363c;
+  --shadow:0 1px 3px rgba(0,0,0,.04);--shadow-sm:none;
+  --r-lg:12px;--r-md:8px;--r-sm:6px;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --font-code:"SF Mono","JetBrains Mono","Fira Code",Consolas,"Liberation Mono",Menlo,Courier,monospace;
+  --fs-2xs:11px;--fs-xs:12px;--fs-sm:13px;--fs-md:13.5px;--fs-lg:14px;--fs-xl:16px;--fs-2xl:20px;--fs-3xl:24px;
+  --ease:cubic-bezier(.4,0,.2,1);--dur:.2s;--dur-fast:.1s;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:var(--bg);color:var(--fg);font-family:var(--font);
+  height:100vh;overflow:hidden;line-height:1.55;font-size:var(--fs-md);
+  -webkit-font-smoothing:antialiased;
+}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(0,0,0,.15);border-radius:6px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(0,0,0,.25);background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+::selection{background:rgba(86,127,254,.20)}
+
+/* SVG icons scale with font-size */
+.ico svg,.hico svg,.sico svg,.eico svg,.toast>span:first-child svg{width:1em;height:1em;flex:none}
+.pl-name svg,.seg span svg,.bar span svg{width:1em;height:1em;flex:none;vertical-align:-0.15em}
+.ico,.hico{display:inline-flex;align-items:center;justify-content:center}
+.nav .ico{opacity:.85}
+
+/* ═══════════ Layout ═══════════ */
+.app{display:flex;height:100vh}
+.sidebar{
+  width:224px;background:var(--panel);
+  border-right:1px solid var(--line);display:flex;flex-direction:column;
+  padding:16px 12px 12px;flex-shrink:0;z-index:5;
+}
+.logo{font-size:15px;font-weight:600;padding:2px 10px 12px;letter-spacing:.01em;color:var(--fg);
+  border-bottom:1px solid var(--line);margin-bottom:10px}
+.logo small{display:block;font-size:11px;color:var(--dim2);font-weight:400;margin-top:3px;letter-spacing:.02em}
+.nav-group{font-size:10.5px;color:var(--dim2);text-transform:uppercase;letter-spacing:.08em;margin:12px 10px 5px;font-weight:600}
+nav{display:flex;flex-direction:column;gap:2px;flex:1}
+.nav{
+  position:relative;background:transparent;border:none;color:var(--dim);text-align:left;
+  padding:8px 10px;border-radius:var(--r-md);font-size:13px;cursor:pointer;font-family:inherit;
+  transition:background var(--dur) var(--ease),color var(--dur) var(--ease);display:flex;align-items:center;gap:9px;
+}
+.nav .ico{font-size:15px;width:18px;text-align:center}
+.nav:hover{background:var(--acc-soft);color:var(--fg)}
+.nav.active{background:var(--acc-soft2);color:var(--fg);font-weight:500}
+.nav.active::before{content:"";position:absolute;left:0;top:24%;bottom:24%;width:2px;border-radius:2px;background:var(--acc)}
+.side-foot{font-size:11px;color:var(--dim2);padding:10px 6px 2px;border-top:1px solid var(--line);margin-top:10px}
+.side-foot .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:6px}
+.side-foot .btn{width:100%;margin-bottom:10px}
+
+.right{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{
+  height:50px;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:0 24px;border-bottom:1px solid var(--line);
+  background:var(--panel);position:sticky;top:0;z-index:10;flex-shrink:0;
+}
+#pageTitle{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;letter-spacing:.01em}
+#pageTitle .ico{font-size:16px}
+#pageTitle small{color:var(--dim);font-weight:400;font-size:12px;margin-left:4px}
+.topbar-right{display:flex;align-items:center;gap:12px}
+.svc{font-size:11.5px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.svc .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+
+main{flex:1;overflow-y:auto;padding:22px 26px 44px;scrollbar-width:thin}
+.view{display:none;animation:fadeUp .18s var(--ease)}
+.view.active{display:block}
+@keyframes fadeUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* ═══════════ Components ═══════════ */
+h1{font-size:var(--fs-2xl);margin-bottom:6px;letter-spacing:.01em;display:flex;align-items:center;gap:10px;font-weight:600}
+h1 small{color:var(--dim);font-weight:400;font-size:13px;margin-left:2px}
+.sub{color:var(--dim);font-size:var(--fs-sm);margin-bottom:12px}
+.card{
+  background:var(--card);
+  border:1px solid var(--line);border-radius:var(--r-lg);padding:18px 20px;margin-bottom:16px;
+  transition:border-color var(--dur) var(--ease);position:relative;
+}
+.card:hover{border-color:var(--line2)}
+.card h2{font-size:var(--fs-lg);margin-bottom:13px;color:var(--fg);display:flex;align-items:center;gap:8px;font-weight:600}
+.card h2 .hico{font-size:15px;color:var(--acc)}
+.card h2 .hint{font-size:11px;color:var(--dim2);font-weight:400;margin-left:auto}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+input,select,textarea{
+  background:var(--card);border:1px solid var(--line2);color:var(--fg);border-radius:var(--r-sm);
+  padding:7px 11px;font-size:13px;font-family:inherit;min-height:34px;
+  transition:border-color var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease);
+}
+input::placeholder,textarea::placeholder{color:var(--dim2)}
+input:hover,select:hover,textarea:hover{border-color:var(--line3)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc);box-shadow:0 0 0 3px rgba(86,127,254,.12)}
+input[type=text],input[type=password],input[type=number],select{min-width:150px}
+textarea{width:100%;resize:vertical;min-height:110px;line-height:1.6}
+
+button{
+  background:var(--brand);border:none;color:#fff;border-radius:var(--r-sm);
+  padding:6px 13px;font-size:12.5px;cursor:pointer;font-family:inherit;
+  transition:background var(--dur) var(--ease),transform var(--dur-fast) var(--ease);font-weight:500;
+}
+button:hover{background:var(--brand-hover)}
+button:active{transform:translateY(1px)}
+button.ghost{background:transparent;border:1px solid var(--line2);color:var(--dim)}
+button.ghost:hover{color:var(--fg);border-color:var(--line3);background:var(--acc-soft)}
+button.ok{background:var(--ok);color:#fff}
+button.ok:hover{background:#16a34a}
+button.warn{background:var(--warn);color:#fff}
+button.warn:hover{background:#d97706}
+button.danger{background:var(--danger);color:#fff}
+button.danger:hover{background:#dc2626}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button.loading{pointer-events:none;opacity:.75}
+button.loading::after{content:"";display:inline-block;width:12px;height:12px;margin-left:8px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+pre{
+  background:var(--card2);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;
+  font-size:12.5px;overflow:auto;max-height:400px;white-space:pre-wrap;word-break:break-all;
+  margin-top:12px;color:var(--fg);line-height:1.6;font-family:var(--font-code);
+}
+pre.okout{border-color:rgba(34,197,94,.35);background:rgba(34,197,94,.04)}
+pre.errout{border-color:rgba(239,68,68,.35);background:rgba(239,68,68,.04)}
+
+.empty{text-align:center;padding:34px 16px;color:var(--dim2);font-size:13px}
+.empty .eico{font-size:30px;display:block;margin-bottom:10px;opacity:.4}
+.hidden{display:none}
+
+/* ═══════════ Stats Cards ═══════════ */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.stat{
+  background:var(--card);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:14px 16px;position:relative;overflow:hidden;transition:border-color var(--dur) var(--ease);
+}
+.stat:hover{border-color:var(--line2)}
+.stat .sico{position:absolute;right:14px;top:14px;font-size:20px;opacity:.35}
+.stat .snum{font-size:var(--fs-3xl);font-weight:700;letter-spacing:.02em;line-height:1.15}
+.stat .slabel{font-size:11.5px;color:var(--dim);margin-top:5px;letter-spacing:.02em}
+.stat .sbar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--s-c1,var(--acc));opacity:.6}
+
+/* ═══════════ Project Grid ═══════════ */
+.proj-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.proj{
+  display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);
+  border-radius:var(--r-lg);cursor:pointer;background:var(--card);
+  transition:border-color var(--dur) var(--ease);position:relative;overflow:hidden;
+}
+.proj:hover{border-color:var(--line2)}
+.proj.sel{border-color:var(--acc);box-shadow:0 0 0 1px rgba(86,127,254,.20)}
+.proj .p-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proj .t{font-size:14px;font-weight:600;color:var(--fg);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proj .d{font-size:11.5px;color:var(--dim2);font-family:var(--font-code);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proj .meta{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--dim)}
+.proj .meta .time{margin-left:auto;color:var(--dim2)}
+.mini-bar{flex:1;max-width:200px;height:6px;border-radius:3px;background:var(--card3);overflow:hidden}
+.mini-bar i{display:block;height:100%;border-radius:3px;background:var(--acc);transition:width .5s var(--ease)}
+.badge{
+  display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-size:11px;
+  background:rgba(86,127,254,.10);color:var(--acc);font-weight:600;letter-spacing:.02em;white-space:nowrap;
+}
+.badge.ok{background:rgba(34,197,94,.10);color:var(--ok)}
+.badge.warn{background:rgba(245,158,11,.10);color:var(--warn)}
+.badge.danger{background:rgba(239,68,68,.10);color:var(--danger)}
+.badge.violet{background:rgba(130,80,223,.10);color:var(--violet)}
+
+/* ═══════════ Stage Progress Bar ═══════════ */
+.bar{display:flex;gap:4px;margin:16px 0 6px}
+.seg{flex:1;height:10px;border-radius:5px;background:var(--card3);position:relative;overflow:hidden;transition:background .3s var(--ease)}
+.seg.done{background:var(--ok)}
+.seg.cur{background:var(--acc)}
+.seg span{position:absolute;top:-21px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--dim);white-space:nowrap;font-weight:600}
+.seg.done span,.seg.cur span{color:var(--fg)}
+
+/* ═══════════ Checkpoints / Files / Skills ═══════════ */
+.ck{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:var(--r-md);font-size:13px;cursor:pointer;transition:background var(--dur-fast) var(--ease);border-bottom:1px solid var(--line)}
+.ck:last-child{border-bottom:none}
+.ck:hover{background:var(--acc-soft)}
+.ck .dot{flex:none;width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line2);margin-top:2px;display:flex;align-items:center;justify-content:center;font-size:10px;color:transparent;transition:all var(--dur-fast) var(--ease)}
+.ck.done .dot{background:var(--ok);border-color:var(--ok);color:#fff}
+.ck .txt{flex:1;min-width:0;line-height:1.55;overflow-wrap:anywhere;word-break:break-word}
+.ck.done .txt{color:var(--dim);text-decoration:line-through;text-decoration-color:rgba(97,102,107,.35)}
+.fileitem{
+  display:inline-flex;align-items:center;gap:5px;margin:4px;padding:4px 11px;border:1px solid var(--line2);
+  border-radius:var(--r-md);font-size:12px;cursor:pointer;transition:border-color var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease);color:var(--dim);
+}
+.fileitem:hover{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+.dirline{font-size:11.5px;color:var(--dim2);margin:10px 0 4px;letter-spacing:.02em;display:flex;align-items:center;gap:6px}
+.skill{
+  display:flex;justify-content:space-between;align-items:center;padding:12px 15px;border:1px solid var(--line2);
+  border-radius:var(--r-md);margin-bottom:10px;background:var(--card);transition:border-color var(--dur) var(--ease);
+}
+.skill:hover{border-color:var(--line3)}
+.skill .name{font-weight:600;font-size:13px;font-family:var(--font-code)}
+.skill .desc{font-size:12px;color:var(--dim);margin-top:4px;line-height:1.5}
+.switch{position:relative;width:40px;height:22px;background:var(--card3);border-radius:999px;cursor:pointer;transition:background var(--dur) var(--ease);flex-shrink:0}
+.switch.on{background:var(--ok)}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;background:#fff;border-radius:50%;transition:left var(--dur) var(--ease);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.switch.on::after{left:21px}
+
+/* ═══════════ Charts / Preview / Tables ═══════════ */
+.chart-img{max-width:100%;border:1px solid var(--line);border-radius:var(--r-md);margin-top:12px}
+.md-preview{line-height:1.7;font-size:13.5px}
+.md-preview h1,.md-preview h2,.md-preview h3,.md-preview h4{margin:18px 0 8px;color:var(--fg);line-height:1.35}
+.md-preview p{margin:8px 0}
+.md-preview img{max-width:100%;border-radius:var(--r-md);border:1px solid var(--line);margin:10px 0}
+.md-preview table{border-collapse:collapse;width:100%;margin:12px 0}
+.md-preview th,.md-preview td{border:1px solid var(--line2);padding:7px 11px;font-size:13px}
+.md-preview pre{background:var(--card2);border:1px solid var(--line);padding:12px;border-radius:var(--r-md);overflow:auto;color:var(--fg)}
+.md-preview blockquote{border-left:2px solid var(--acc);margin:12px 0;padding:4px 14px;color:var(--dim);background:var(--acc-soft);border-radius:0 var(--r-md) var(--r-md) 0}
+.md-preview code{background:rgba(86,127,254,.10);padding:1px 6px;border-radius:4px;font-size:12.5px;font-family:var(--font-code)}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px;border-radius:var(--r-sm);overflow:hidden}
+th,td{border:1px solid var(--line);padding:8px 12px;text-align:left}
+th{background:var(--card2);color:var(--dim);font-weight:600;font-size:12px;letter-spacing:.02em}
+tr:hover td{background:var(--acc-soft)}
+tr:nth-child(even) td{background:rgba(0,0,0,.012)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid2-3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+
+/* ═══════════ Pipeline Overview ═══════════ */
+.pl-row{display:flex;align-items:center;gap:14px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-lg);margin-bottom:8px;cursor:pointer;transition:border-color var(--dur) var(--ease),background var(--dur) var(--ease);background:var(--card)}
+.pl-row:hover{border-color:var(--line2);background:var(--card2)}
+.pl-name{flex:2 1 0;min-width:120px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;line-height:1.4}
+.pl-name > span{min-width:0;overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+.pl-segs{flex:1 1 40%;display:flex;gap:4px;min-width:120px}
+.pl-seg{flex:1;height:8px;border-radius:4px;background:var(--card3);transition:background .35s var(--ease);position:relative}
+.pl-seg.done{background:var(--ok)}
+.pl-seg.cur{background:var(--acc)}
+.pl-seg.pend::after{content:"";position:absolute;left:0;top:0;bottom:0;width:100%;background:repeating-linear-gradient(90deg,transparent 0 5px,rgba(0,0,0,.04) 5px 6px)}
+.pl-seg span{display:none}
+.pl-pct{flex:0 0 auto;width:44px;text-align:right;font-size:12px;font-weight:700;color:var(--dim)}
+.pl-pct.hi{color:var(--ok)}
+.pl-act{flex:0 0 auto}
+.pl-act button{padding:5px 14px;font-size:12px}
+@media(max-width:1100px){
+  .pl-row{flex-wrap:wrap;gap:8px}
+  .pl-name{flex:1 1 100%}
+  .pl-segs{flex:1 1 60%}
+}
+
+/* Quality diagnostics */
+.q-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+.q-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;letter-spacing:.02em}
+.q-chip.p0{background:rgba(239,68,68,.10);color:var(--danger)}
+.q-chip.p1{background:rgba(245,158,11,.10);color:var(--warn)}
+.q-chip.p2{background:rgba(130,80,223,.10);color:var(--violet)}
+.q-sev{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;font-size:10.5px;font-weight:700;flex:none;letter-spacing:.02em}
+.q-sev.P0{background:rgba(239,68,68,.12);color:var(--danger)}
+.q-sev.P1{background:rgba(245,158,11,.10);color:var(--warn)}
+.q-sev.P2{background:rgba(130,80,223,.10);color:var(--violet)}
+.q-item{border:1px solid var(--line);border-radius:var(--r-md);margin-bottom:7px;overflow:hidden;background:var(--card)}
+.q-item .q-head{display:flex;align-items:center;gap:9px;padding:8px 12px;font-size:13px}
+.q-item .q-loc{flex:none;font-family:var(--font-code);font-size:11px;color:var(--dim2);white-space:nowrap}
+.q-item .q-msg{flex:1;min-width:0;color:var(--fg);line-height:1.5;word-break:break-word;overflow-wrap:anywhere}
+.q-item .q-btn{border:1px solid var(--line2);background:transparent;color:var(--dim);border-radius:var(--r-sm);padding:3px 9px;font-size:11.5px;cursor:pointer;flex:none;transition:all var(--dur-fast) var(--ease);font-family:inherit}
+.q-item .q-btn:hover{color:var(--fg);border-color:var(--line3);background:var(--acc-soft)}
+.q-item .q-btn.fix{color:var(--ok);border-color:rgba(34,197,94,.30)}
+.q-item .q-btn.fix:hover{background:rgba(34,197,94,.08);color:var(--ok)}
+.q-item .q-fix{display:none;padding:9px 13px;border-top:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.6}
+.q-item.open .q-fix{display:block}
+.q-item .q-fix b{color:var(--acc)}
+.q-score-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.q-score-num{font-size:34px;font-weight:700;letter-spacing:.02em;line-height:1}
+.q-score-num.bad{color:var(--danger)}.q-score-num.mid{color:var(--warn)}.q-score-num.good{color:var(--ok)}
+.q-score-track{flex:1;height:10px;border-radius:5px;background:var(--card3);overflow:hidden}
+.q-score-fill{height:100%;border-radius:5px;transition:width .6s var(--ease);background:linear-gradient(90deg,var(--danger),var(--warn) 55%,var(--ok))}
+.q-score-lv{font-size:12.5px;color:var(--dim)}
+
+/* Section reader */
+.pv-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:11px}
+.pv-tab{background:transparent;border:1px solid var(--line2);color:var(--dim);border-radius:999px;padding:5px 14px;font-size:12px;cursor:pointer;font-family:inherit;transition:all var(--dur-fast) var(--ease)}
+.pv-tab:hover{border-color:var(--line3);color:var(--fg);background:var(--acc-soft)}
+.pv-tab.on{background:var(--brand);color:#fff;border-color:transparent;font-weight:600}
+.pv-tab .cnt{opacity:.7;font-size:10.5px;margin-left:5px}
+/* 可视化定位: 命中问题所在块的高亮标注(默认浅色, body.dark 微调) */
+.pv-hit{background:rgba(239,68,68,.10);box-shadow:inset 3px 0 0 var(--danger);border-radius:6px;padding:4px 10px;animation:pvFlash 1.8s var(--ease)}
+.pv-hit:hover{background:rgba(239,68,68,.16)}
+@keyframes pvFlash{0%{background:rgba(239,68,68,.30);box-shadow:inset 3px 0 0 var(--danger),0 0 0 2px rgba(239,68,68,.18)}100%{background:rgba(239,68,68,.10);box-shadow:inset 3px 0 0 var(--danger)}}
+body.dark .pv-hit{background:rgba(242,90,90,.12);box-shadow:inset 3px 0 0 var(--danger)}
+body.dark .pv-hit:hover{background:rgba(242,90,90,.20)}
+
+/* ═══════════ Toast ═══════════ */
+#toast-wrap{position:fixed;top:66px;right:24px;display:flex;flex-direction:column;gap:8px;z-index:99}
+.toast{
+  padding:11px 16px;border-radius:var(--r-md);font-size:13px;color:var(--fg);min-width:220px;max-width:380px;
+  border:1px solid var(--line2);box-shadow:0 4px 12px rgba(0,0,0,.08);
+  background:var(--card);animation:toastIn .2s var(--ease);
+  display:flex;align-items:center;gap:9px;
+}
+.toast>span:first-child{display:inline-flex;font-size:14px}
+.toast.ok{border-color:rgba(34,197,94,.35)}
+.toast.ok>span:first-child{color:var(--ok)}
+.toast.err{border-color:rgba(239,68,68,.35)}
+.toast.err>span:first-child{color:var(--danger)}
+.toast.warn{border-color:rgba(245,158,11,.35)}
+.toast.warn>span:first-child{color:var(--warn)}
+.toast.out{animation:toastOut .25s var(--ease) forwards}
+@keyframes toastIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes toastOut{to{opacity:0;transform:translateX(24px)}}
+
+/* ═══════════ Dark Theme (body.dark) ═══════════ */
+body.dark{
+  --bg:#151517;--bg2:#151517;--panel:#1f1f1f;--card:#2c2c2e;--card2:#272729;--card3:#353537;
+  --line:rgba(255,255,255,.06);--line2:rgba(255,255,255,.12);--line3:rgba(255,255,255,.16);
+  --fg:#f9fafb;--dim:#81858c;--dim2:#ad9fb8;
+  --acc:#679efe;--acc2:#8ab0fe;--acc-soft:rgba(255,255,255,.08);--acc-soft2:rgba(255,255,255,.14);
+  --ok:#4ed97e;--warn:#f7ad31;--danger:#f25a5a;--violet:#bc8cff;
+  --brand:#f9fafb;--brand-hover:#e0e1e3;
+  --shadow:0 1px 3px rgba(0,0,0,.20);--shadow-sm:none;
+}
+body.dark{background:var(--bg)}
+body.dark .sidebar{background:var(--panel);border-right-color:var(--line)}
+body.dark .logo{color:var(--fg);border-bottom-color:var(--line)}
+body.dark .card{background:var(--card);border-color:var(--line)}
+body.dark .card h2{color:var(--fg)}
+body.dark .card h2 .hico{color:var(--acc)}
+body.dark input,body.dark select,body.dark textarea{background:var(--card2);border-color:var(--line2);color:var(--fg)}
+body.dark input::placeholder,body.dark textarea::placeholder{color:var(--dim2)}
+body.dark input:focus,body.dark select:focus,body.dark textarea:focus{background:var(--card2)}
+body.dark pre{background:var(--card2);border-color:var(--line);color:var(--fg)}
+body.dark .proj,body.dark .skill,body.dark .pl-row{background:var(--card)}
+body.dark .proj:hover,body.dark .skill:hover,body.dark .pl-row:hover{border-color:var(--line2);background:var(--card2)}
+body.dark .nav.active{background:var(--acc-soft2);color:var(--fg)}
+body.dark .nav.active::before{background:var(--acc)}
+body.dark .nav:hover{background:var(--acc-soft)}
+body.dark .md-preview h1,body.dark .md-preview h2,body.dark .md-preview h3,body.dark .md-preview h4{color:var(--fg)}
+body.dark .md-preview pre{background:var(--card2);color:var(--fg)}
+body.dark th{background:var(--card3);color:var(--dim)}
+body.dark .seg{background:var(--card3)}
+body.dark .ck:hover{background:var(--acc-soft)}
+body.dark .ck .n{background:var(--card3)}
+body.dark .mini-bar{background:var(--card3)}
+body.dark .toast{background:var(--card);border-color:var(--line2)}
+body.dark .stat{background:var(--card)}
+body.dark .empty{color:var(--dim2)}
+body.dark .fileitem{color:var(--dim)}
+body.dark .pl-seg{background:var(--card3)}
+body.dark .pv-tab{background:var(--card2)}
+body.dark tr:nth-child(even) td{background:rgba(255,255,255,.02)}
+
+/* ═══════════ Responsive ═══════════ */
+@media(max-width:1180px){.stats{grid-template-columns:repeat(2,1fr)}.proj-grid{grid-template-columns:1fr}}
+@media(max-width:900px){
+  .sidebar{width:64px;padding:14px 8px}
+  .logo{font-size:0;padding:0;text-align:center}
+  .logo small{display:none}
+  .nav{justify-content:center;padding:10px 6px}
+  .nav .txt,.nav-group,.side-foot .txt{display:none}
+  .nav .ico{width:auto}
+  main{padding:18px 16px}
+  .grid2,.grid2-3{grid-template-columns:1fr}
+  .topbar{padding:0 18px}
+}
+
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">Paper Workbench<small>自动论文工作台 · 桌面版</small></div>
+    <nav>
+      <button class="nav active" data-view="projects" onclick="switchView('projects')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span><span class="txt">项目工作台</span></button>
+      <button class="nav" data-view="visual" onclick="switchView('visual')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span><span class="txt">可视化预览</span></button>
+      <button class="nav" data-view="literature" onclick="switchView('literature')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span><span class="txt">文献工具</span></button>
+      <button class="nav" data-view="data" onclick="switchView('data')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span><span class="txt">数据分析</span></button>
+      <button class="nav" data-view="toolbox" onclick="switchView('toolbox')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span><span class="txt">工具箱</span></button>
+      <button class="nav" data-view="ai" onclick="switchView('ai')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="12.5" r="1"/><circle cx="15" cy="12.5" r="1"/><path d="M9.5 16.5h5"/><path d="M1.5 11v4M22.5 11v4"/></svg></span><span class="txt">AI 助手</span></button>
+      <button class="nav" data-view="skills" onclick="switchView('skills')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg></span><span class="txt">技能管理</span></button>
+    </nav>
+    <div class="side-foot">
+      <button class="ghost btn" onclick="toggleTheme()">切换主题</button>
+      <span class="txt"><span class="dot"></span>本地服务 · 127.0.0.1:8123</span>
+      <span class="txt" style="opacity:.55">引擎 ~/.dsh/papers/workbench · v2</span>
+    </div>
+  </aside>
+
+  <div class="right">
+    <div class="topbar">
+      <div id="pageTitle"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>项目工作台<small id="pageSub"></small></div>
+      <div class="topbar-right">
+        <span class="svc"><span class="dot"></span>本地服务在线</span>
+        <button class="ghost" style="padding:7px 14px" onclick="toggleTheme()">主题</button>
+      </div>
+    </div>
+
+    <main>
+      <!-- 项目工作台 -->
+      <section id="view-projects" class="view active">
+        <div class="stats" id="statCards"></div>
+
+        <div class="card" id="pipelineCard">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>项目总览 <span class="hint" id="projCount"></span> <span class="hint">每个项目的阶段进度 · 质量分 · 待处理问题,点击行查看详情</span></h2>
+          <div id="pipelineList"><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>加载中…</div></div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>新建论文项目</h2>
+          <div class="row">
+            <input type="text" id="topic" placeholder="研究方向，例如：大语言模型多智能体协作机制研究" style="flex:1;min-width:280px">
+            <input type="text" id="journal" placeholder="目标期刊（可留空，自动推荐）" style="flex:0 0 240px">
+            <select id="paperType" style="width:140px">
+              <option value="article">论文</option>
+              <option value="review">综述</option>
+              <option value="thesis">毕业论文</option>
+              <option value="letter">短文</option>
+            </select>
+          </div>
+          <div class="row" style="margin-top:10px">
+            <button id="btnInit" onclick="doInit()">创建项目</button>
+            <button class="ghost" onclick="doRecommend()">推荐期刊</button>
+          </div>
+          <pre id="initOut" class="hidden"></pre>
+        </div>
+
+        <div id="detail" class="hidden">
+          <div class="card">
+            <h2><span id="dTitle" class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span><span id="dTitleText">—</span></h2>
+            <div class="bar" id="stageBar"></div>
+            <div class="row" style="margin-top:14px">
+              <button onclick="doCmd('next')">下一步做什么</button>
+              <button onclick="doStage()">推进到下一阶段</button>
+              <button class="warn" onclick="doStage(true)">强制推进</button>
+              <button class="ok" onclick="doReviewBook()">生成审查工作簿</button>
+              <button class="ghost" onclick="doReviewAuto()">半自动审查</button>
+              <button class="ghost" onclick="doCmd('doctor')">健康诊断</button>
+              <button class="ghost" onclick="doCmd('summary')">汇总</button>
+              <button class="ghost" onclick="openDir()">打开项目目录</button>
+            </div>
+            <pre id="cmdOut" class="hidden"></pre>
+          </div>
+
+          <div class="card">
+            <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>质量诊断 <span class="hint">运行全套质量门禁,逐条定位问题与修复方案</span></h2>
+            <div class="row" style="margin-bottom:6px">
+              <button class="danger" onclick="runQuality()">运行质量检查</button>
+              <span class="sub" style="margin-bottom:0" id="qStatus"></span>
+            </div>
+            <div id="qualityBox"><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>点击「运行质量检查」查看问题清单与修复建议</div></div>
+          </div>
+
+          <div class="card">
+            <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg></span>项目信息收集 <span class="hint">先问清楚再搭框架</span></h2>
+            <textarea id="intakeText" placeholder="请填写：研究问题/背景、具体做了什么（实验/方法/数据）、主要发现、创新点/贡献、目标期刊、参考文献要求等。&#10;这些信息会传给 AI，用于生成更贴合实际的框架和初稿。"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button class="ok" onclick="saveIntake()">保存项目信息</button>
+              <button class="ghost" onclick="loadIntake()">重新加载</button>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="card" style="margin-bottom:18px">
+              <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>当前阶段检查点</h2>
+              <div id="checkpoints"><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/></svg></span>选择项目后显示</div></div>
+            </div>
+            <div class="card" style="margin-bottom:18px">
+              <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>产物文件</h2>
+              <div id="files"><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg></span>选择项目后显示</div></div>
+              <pre id="fileOut" class="hidden"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 可视化预览 -->
+      <section id="view-visual" class="view">
+        <h1>可视化预览 <small>进度 · 图表 · 稿件预览，不用导出也能看</small></h1>
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span>选择项目</h2>
+          <div class="row">
+            <select id="visProject" style="flex:1;min-width:240px" onchange="loadVisual()"></select>
+            <button class="ok" onclick="loadVisual()">加载预览</button>
+          </div>
+        </div>
+        <div id="visProgress" class="hidden"></div>
+        <div id="visCharts" class="hidden"></div>
+        <div id="visPreview" class="hidden"></div>
+      </section>
+
+      <!-- 技能管理 -->
+      <section id="view-skills" class="view">
+        <h1>技能管理 <small>管控放入 ~/.dsh/skills 的技能</small></h1>
+        <div class="card">
+          <div class="row">
+            <input type="text" id="skillSearch" placeholder="搜索技能名称或描述…" oninput="renderSkills()" style="flex:1">
+            <button class="ghost" onclick="loadSkills()">刷新</button>
+          </div>
+          <div id="skillList" style="margin-top:14px"><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>加载中…</div></div>
+        </div>
+      </section>
+
+      <!-- 数据分析 -->
+      <section id="view-data" class="view">
+        <h1>数据分析与图表 <small>粘贴 CSV/JSON，生成统计与出版级图表</small></h1>
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>数据源</h2>
+          <div class="row">
+            <select id="dataProject" style="min-width:220px"></select>
+            <input type="text" id="dataFilename" value="data.csv" placeholder="文件名，如 data.csv / data.json" style="flex:1">
+          </div>
+          <textarea id="dataContent" placeholder="粘贴 CSV 或 JSON 数据…&#10;CSV 示例：&#10;year,sales&#10;2020,100&#10;2021,150&#10;2022,130"></textarea>
+          <div class="row" style="margin-top:10px">
+            <button onclick="parseColumns()">解析列名</button>
+            <span class="sub" id="dataColumnsInfo" style="margin-bottom:0"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"></span>图表配置</h2>
+          <div class="row">
+            <select id="chartType">
+              <option value="bar">柱状图 Bar</option>
+              <option value="line">折线图 Line</option>
+              <option value="scatter">散点图 Scatter</option>
+              <option value="pie">饼图 Pie</option>
+              <option value="box">箱线图 Box</option>
+              <option value="violin">小提琴图 Violin</option>
+              <option value="hist">直方图 Histogram</option>
+              <option value="area">面积图 Area</option>
+              <option value="heatmap">热力图 Heatmap</option>
+            </select>
+            <select id="chartX"><option value="">X / 类别列</option></select>
+            <select id="chartY"><option value="">Y / 数值列</option></select>
+            <input type="text" id="chartTitle" placeholder="图表标题（可选）" style="flex:1">
+            <button class="ok" onclick="generateChart()">生成图表</button>
+          </div>
+          <div id="chartResult"></div>
+        </div>
+      </section>
+
+      <!-- 文献工具 -->
+      <section id="view-literature" class="view">
+        <h1>文献工具 <small>OpenAlex · arXiv · Crossref · PubMed · BibTeX 核验</small></h1>
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>多源文献检索</h2>
+          <div class="row">
+            <input type="text" id="litQuery" placeholder="研究方向 / 关键词" style="flex:1;min-width:220px">
+            <label style="font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:4px"><input type="checkbox" id="litOpenalex" checked style="accent-color:var(--acc)"> OpenAlex</label>
+            <label style="font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:4px"><input type="checkbox" id="litArxiv" checked style="accent-color:var(--acc)"> arXiv</label>
+            <label style="font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:4px"><input type="checkbox" id="litCrossref" checked style="accent-color:var(--acc)"> Crossref</label>
+            <label style="font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:4px"><input type="checkbox" id="litPubmed" checked style="accent-color:var(--acc)"> PubMed</label>
+            <input type="number" id="litLimit" value="10" min="1" max="50" style="width:76px">
+            <button onclick="searchLiterature()">搜索</button>
+          </div>
+          <pre id="litOut" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></span>BibTeX 引用核验 <span class="hint">Crossref 逐条校验</span></h2>
+          <textarea id="bibInput" placeholder="粘贴 BibTeX 条目，例如：&#10;@article{key,&#10;  title={...},&#10;  author={...},&#10;  year={2024},&#10;  doi={10.xxxx/xxxx}&#10;}"></textarea>
+          <div class="row" style="margin-top:10px">
+            <button onclick="verifyBib()">核验引用</button>
+          </div>
+          <div id="bibOut"></div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>自动生成参考文献清单 <span class="hint">检索 + 去重 + DOI 核验 + BibTeX</span></h2>
+          <div class="row">
+            <select id="refProject" style="min-width:220px"></select>
+            <input type="text" id="refQuery" placeholder="研究方向 / 关键词" style="flex:1">
+            <input type="number" id="refLimit" value="30" min="1" max="100" style="width:86px">
+            <button class="ok" onclick="buildRefs()">检索并生成</button>
+          </div>
+          <pre id="refBuildOut" class="hidden"></pre>
+        </div>
+      </section>
+
+      <!-- 工具箱 -->
+      <section id="view-toolbox" class="view">
+        <h1>工具箱 <small>导入稿件 · 数据自动填稿 · 导出 · 引用格式化 · 统计审计 · 原创性检查</small></h1>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>导入稿件 <span class="hint">docx / pdf → Markdown(python-docx / pdfplumber 直读,标题/表格/双栏自动识别)</span></h2>
+          <div class="row">
+            <input type="text" id="tbImportDocx" placeholder="文件路径，如 D:\桌面\综述\重订稿.docx 或 论文.pdf" style="flex:1;min-width:260px">
+            <select id="tbImportTarget" style="width:200px"></select>
+            <button class="ok" onclick="tbImportDocx()">导入</button>
+          </div>
+          <div class="sub" style="margin-top:8px">按扩展名自动识别格式(.docx → imported_docx.md;.pdf → imported_pdf.md,文本+表格+双栏)。均不覆盖 main.md,可对比后替换。</div>
+          <pre id="tbImportOut" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></span>数据自动填稿 <span class="hint">Data → Results 图表 + 统计表</span></h2>
+          <div class="row">
+            <select id="tbProject" style="flex:1;min-width:240px"></select>
+            <button class="ok" onclick="tbFillResults()">扫描 data/ 并生成 Results</button>
+          </div>
+          <pre id="tbFillOut" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>导出 Word / PDF / LaTeX / HTML</h2>
+          <div class="row">
+            <select id="tbExportProject" style="flex:1;min-width:240px"></select>
+            <select id="tbExportFormat">
+              <option value="docx">Word (.docx)</option>
+              <option value="pdf">PDF</option>
+              <option value="latex">LaTeX (.tex)</option>
+              <option value="html">HTML</option>
+            </select>
+            <button class="ok" onclick="tbExport()">导出</button>
+          </div>
+          <pre id="tbExportOut" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>科研绘图 <span class="hint">AI 生成机制图/路径图/示意图, 填 API 即可用</span></h2>
+          <div class="row" style="margin-bottom:10px">
+            <select id="sfProject" style="flex:1;min-width:240px"></select>
+            <span class="svc" id="sfApiStatus"><span class="dot" style="background:var(--warn)"></span>未配置图片 API</span>
+            <button class="ghost" onclick="sfToggleCfg()">API 设置</button>
+          </div>
+          <div id="sfCfg" class="hidden" style="margin-bottom:10px">
+            <div class="grid2">
+              <div><div class="sub" style="margin-bottom:6px">Base URL</div><input type="text" id="sfBaseUrl" placeholder="https://api.openai.com/v1" style="width:100%"></div>
+              <div><div class="sub" style="margin-bottom:6px">Model</div><input type="text" id="sfModel" placeholder="gpt-image-1 / dall-e-3" style="width:100%"></div>
+              <div><div class="sub" style="margin-bottom:6px">API Key <span id="sfKeyStatus"></span></div><input type="password" id="sfApiKey" placeholder="留空表示不修改" style="width:100%"></div>
+              <div><div class="sub" style="margin-bottom:6px">尺寸</div><select id="sfSize" style="width:100%"><option value="1024x1024">1024×1024 方图</option><option value="1024x1792">1024×1792 竖图</option><option value="1792x1024">1792×1024 横图</option></select></div>
+            </div>
+            <div class="row" style="margin-top:10px"><button onclick="sfSaveCfg()">保存 API 配置</button></div>
+          </div>
+          <textarea id="sfPrompt" placeholder="描述要生成的图，例如：细胞膜融合机制图——SNARE 复合体介导囊泡与质膜融合，标注 A(对接) B(融合) C(释放)，白色背景、扁平矢量风格、期刊出版级。&#10;提示：领域越具体、风格词越明确，出图质量越高。"></textarea>
+          <div class="row" style="margin-top:10px">
+            <input type="text" id="sfName" placeholder="文件名（可选，如 fig1_pathway）" style="flex:1">
+            <button class="ok" onclick="generateSciFigure()">AI 生成示意图</button>
+          </div>
+          <pre id="sfOut" class="hidden"></pre>
+          <div id="sfResult" style="margin-top:10px"></div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span>引用格式化 <span class="hint">Springer / AMA / APA</span></h2>
+            <textarea id="tbBib" placeholder="粘贴 BibTeX…"></textarea>
+            <div class="row" style="margin-top:10px">
+              <select id="tbRefStyle">
+                <option value="springer-numeric">Springer 数字制</option>
+                <option value="ama">AMA</option>
+                <option value="apa">APA</option>
+              </select>
+              <button onclick="tbFormatRefs()">格式化引用</button>
+            </div>
+            <pre id="tbRefOut" class="hidden"></pre>
+          </div>
+
+          <div class="card">
+            <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></span>统计报告审计 <span class="hint">均值缺 SD / p 值缺检验</span></h2>
+            <textarea id="tbStatsText" placeholder="粘贴稿件正文或 Results 段落…"></textarea>
+            <div class="row" style="margin-top:10px">
+              <button onclick="tbAuditStats()">审计统计报告</button>
+            </div>
+            <pre id="tbStatsOut" class="hidden"></pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg></span>原创性 / 重复度检查 <span class="hint">本地 n-gram 对比</span></h2>
+          <textarea id="tbOrigText" placeholder="粘贴待检查文本…"></textarea>
+          <div class="row" style="margin-top:10px">
+            <input type="text" id="tbCorpus" placeholder="语料目录（默认项目目录）" style="flex:1">
+            <button onclick="tbOriginality()">检查</button>
+          </div>
+          <pre id="tbOrigOut" class="hidden"></pre>
+        </div>
+      </section>
+
+      <!-- AI 助手 -->
+      <section id="view-ai" class="view">
+        <h1>AI 助手 <small>OpenAI 兼容 API · 自动生成产物 · 自动核验</small></h1>
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span>API 配置</h2>
+          <div class="grid2">
+            <div>
+              <div class="sub" style="margin-bottom:6px">Base URL</div>
+              <input type="text" id="aiBaseUrl" placeholder="https://api.deepseek.com/v1" style="width:100%">
+            </div>
+            <div>
+              <div class="sub" style="margin-bottom:6px">Model</div>
+              <input type="text" id="aiModel" placeholder="deepseek-chat" style="width:100%">
+            </div>
+            <div>
+              <div class="sub" style="margin-bottom:6px">API Key <span id="aiKeyStatus" class="sub" style="margin-left:6px"></span></div>
+              <input type="password" id="aiApiKey" placeholder="留空表示不修改（可用环境变量 PAPER_WORKBENCH_API_KEY）" style="width:100%">
+            </div>
+            <div>
+              <div class="sub" style="margin-bottom:6px">Temperature</div>
+              <input type="number" id="aiTemp" step="0.1" min="0" max="2" value="0.7" style="width:100%">
+            </div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button onclick="saveAiSettings()">保存配置</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>自动生成当前阶段产物 <span class="hint">生成后自动核验占位符/章节</span></h2>
+          <div class="row">
+            <select id="aiProject" style="flex:1;min-width:240px"></select>
+            <select id="aiStage">
+              <option value="research">文献调研</option>
+              <option value="journal">期刊调研</option>
+              <option value="framework">框架搭建</option>
+              <option value="draft">数据接入与写作</option>
+              <option value="review">后期审查</option>
+              <option value="submit">投稿材料</option>
+            </select>
+            <button class="ok" onclick="autoGenerate()">AI 生成产物</button>
+            <button class="warn" onclick="autoCompleteStage()">AI 自动完成当前阶段</button>
+          </div>
+          <pre id="aiGenOut" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>自由对话 <span class="hint">AI 可自动调用工具箱</span></h2>
+          <textarea id="aiPrompt" placeholder="输入任务描述，例如：帮我检索 protoplast fusion 的相关文献并核验 DOI；或：分析这段数据的趋势…"></textarea>
+          <div class="row" style="margin-top:10px">
+            <button onclick="sendChat()">发送给 AI</button>
+            <label style="font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="aiTools" checked style="accent-color:var(--acc);width:15px;height:15px"> 工具箱模式（自动调用检索/门禁/统计/DOI 核验）
+            </label>
+          </div>
+          <pre id="aiChatOut" class="hidden"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="toast-wrap"></div>
+
+<script>
+const STAGES = ['research','journal','framework','draft','review','submit'];
+const STAGE_LABEL = {research:'文献调研',journal:'期刊调研',framework:'框架搭建',draft:'数据接入与写作',review:'后期审查',submit:'投稿材料'};
+const STAGE_ICON = {research:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',journal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>',framework:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',draft:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',review:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',submit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>'};
+const VIEW_META = {
+  projects:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>','项目工作台','研究 → 期刊 → 框架 → 写作 → 审查 → 投稿'],
+  visual:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>','可视化预览','进度 · 图表 · 稿件预览，不用导出也能看'],
+  skills:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg>','技能管理','管控放入 ~/.dsh/skills 的技能'],
+  data:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>','数据分析','粘贴 CSV/JSON，生成统计与图表'],
+  literature:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>','文献工具','OpenAlex · arXiv · Crossref · PubMed · BibTeX'],
+  toolbox:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>','工具箱','导入稿件 · 填稿 · 导出 · 引用 · 统计 · 原创性'],
+  ai:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="12.5" r="1"/><circle cx="15" cy="12.5" r="1"/><path d="M9.5 16.5h5"/><path d="M1.5 11v4M22.5 11v4"/></svg>','AI 助手','OpenAI 兼容 API · 自动生成产物'],
+};
+let projects = [];
+let current = null;
+let detail = null;
+let skills = [];
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  return await r.json();
+}
+function toast(msg, type) {
+  const wrap = document.getElementById('toast-wrap');
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || 'ok');
+  el.innerHTML = '<span>' + (type === 'err' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>' : type === 'warn' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>') + '</span><span>' + esc(msg) + '</span>';
+  wrap.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 320); }, 2800);
+}
+function showPre(id, text, tone) {
+  const el = document.getElementById(id);
+  el.textContent = text || '';
+  el.classList.remove('hidden');
+  el.classList.remove('okout', 'errout');
+  if (tone === 'ok') el.classList.add('okout');
+  if (tone === 'err') el.classList.add('errout');
+}
+function hidePre(id) { document.getElementById(id).classList.add('hidden'); }
+function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function busy(btn, on) { if (btn) btn.classList.toggle('loading', on); }
+function toggleTheme() {
+  document.body.classList.toggle('dark');
+  localStorage.setItem('wb-theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+}
+(function(){ if (localStorage.getItem('wb-theme') === 'dark') document.body.classList.add('dark'); })();
+
+function switchView(name) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + name).classList.add('active');
+  document.querySelectorAll('.nav').forEach(n => n.classList.toggle('active', n.dataset.view === name));
+  const meta = VIEW_META[name] || ['','',''];
+  const pt = document.getElementById('pageTitle');
+  pt.innerHTML = '<span class="ico">' + meta[0] + '</span>' + meta[1] + '<small>' + meta[2] + '</small>';
+  if (name === 'skills') loadSkills();
+  if (name === 'data') loadProjectOptions();
+  if (name === 'toolbox') { loadProjectOptions(); sfLoadStatus(); }
+  if (name === 'visual') { loadProjectOptions().then(autoLoadVisual); }
+  if (name === 'ai') { loadAiSettings(); loadProjectOptions(); }
+}
+
+async function autoLoadVisual() {
+  if (window._locating) return; // qLocate 定位中, 跳过自动加载避免清掉定位参数
+  const sel = document.getElementById('visProject');
+  if (!sel || !sel.options.length) return;
+  // 自动选中最近更新的项目并加载预览(无需手动点按钮)
+  if (!sel.value) sel.selectedIndex = 1; // 第一个 option 是「选择项目」占位
+  if (sel.value) loadVisual();
+}
+
+// ── 项目工作台 ─────────────────────────────
+const TYPE_ICON = {article:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>', review:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>', thesis:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"/><polyline points="8.8 13.2 8 21 12 19 16 21 15.2 13.2"/><path d="M3.5 8h17"/></svg>', letter:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>'};
+const TYPE_LABEL = {article:'论文', review:'综述', thesis:'毕业论文', letter:'短文'};
+async function loadProjects() {
+  const d = await api('/api/dashboard');
+  projects = d.projects || [];
+  renderStats(projects);
+  renderPipeline();
+}
+
+const QTYPE_FIX = {
+  placeholder: '在稿件中替换占位符: [TBD]/[DATA REQUIRED] 填入真实内容, ___ 补数字或表意文字',
+  overclaim: '弱化该词: 如「first」改为「to our knowledge...」,「robust」补数据支撑或改「reproducible」',
+  stats: '为均值补 SD/IQR 与样本量; 或明确该数字来自综述引用(注明出处)',
+  figures_plan: '已支持一键修复: 自动在 framework/figures.md 补齐缺失的图规划占位; 也可手动补足(综述≥3图2表, 论文≥5图3表)',
+  figures_insert: '运行 python data2paper.py fill 自动插入图表, 或手动补齐 [此处插图]',
+  figure_legend: '在文末补 Figure Legends/Captions 章节, 每条图注自含信息',
+  tables_plan: '已支持一键修复: 自动在 framework/figures.md 补齐缺失的表规划占位; 也可手动补足数量',
+  references_count: '在 framework/references.md 补充文献至期刊要求下限(常见 80-120 条)',
+  references_recency: '在 framework/references.md 增补近 5 年文献, 提升占比至 ≥40%',
+  citations_missing: '正文采用编号引用 (1) [1-3] 格式, 与 References 节一一对应',
+  citations_out_of_range: '引用编号超出参考文献总量: 核对 References 数量或修正编号',
+  citations_uncited: '正文引用这些编号, 或从 References 删除未引条目',
+  data_availability: '写 Data Availability / 数据可用性声明; 综述无原始数据可写「不适用」',
+  economy_sections: '合并薄/重叠章节至 6-8 个顶层级, 如把某节并入相邻节',
+  economy_stub: '把过薄章节并入相邻章节, 或扩充内容至 120 单元以上',
+  narrative_abstract: '摘要补齐四要素: 问题→方法→结果→意义',
+  narrative_intro: '引言补「研究缺口」与「贡献预告」, 漏斗叙事',
+  narrative_intro_open: '引言首段先立大问题/任务背景, 再引入本文方案',
+  narrative_results: 'Results 每节给出数字/统计/图表引用, 让证据跟着叙述走',
+  narrative_discussion: 'Discussion 补解释性回扣(consistent with/表明) 与局限',
+  narrative_conclusion: '结论只收束已有论证, 不引新材料/新图表',
+  narrative_overload: '拆分含 4+ 转折词的长段(however/但是) 为单一任务段落',
+  narrative_repetition: '调整连续 3 句同词开头, 变换句首实词',
+  narrative_flow: '段落首句不用 Moreover/Furthermore/此外, 用内容连接',
+  narrative_voice: '统一语态(主动/被动), 全文一致',
+  narrative_figorder: '正文按图号顺序引用 Figure 1→2→3',
+  vague_compare: '对比句补具体数值/统计, 或注明数字在图/表中',
+  claim_no_evidence: '声称句就近挂数字/图表/引用作为证据锚',
+  process_leak: '删除「针对审稿/重新组织/previous draft」等写作过程语言(第四面墙)',
+  contribution_soften: '确认正文对应声称已软化(如限定检索范围), 或补足缺失证据',
+  ai_paragraph_sim: '重写相邻相似段落, 变换开头与论证路径',
+  ai_sentence_rhythm: '穿插长短句, 打破均匀句长节奏',
+  ai_info_density: '补充具体数字/事实锚点, 提高信息密度',
+  ai_connectives: '减少连接词堆砌, 直接陈述',
+  ai_dashes: '长破折号改为逗号/句号或括号',
+  missing_test: 'p 值旁注明检验方法(t-test/ANOVA 等)',
+  missing_sd: '均值旁补 SD/±; 或注明为综述引用值',
+  economy_missing: '补 manuscript/main.md 正文',
+  missing_manuscript: '补 manuscript/main.md 正文',
+  quality_ok: '无'
+};
+
+/* 可一键自动修复的问题类型 → 对应后端 qfix 动作 */
+const QTYPE_AUTOFIX = {
+  data_availability: 1,   // 自动追加 Data Availability 模板声明
+  figure_legend: 1,       // 自动追加 Figure Legends 章节模板
+  figures_insert: 1,      // 自动运行 data2paper fill 插入图表
+  figures_plan: 1,        // 自动补齐 framework/figures.md 缺失的图规划占位
+  tables_plan: 1,         // 自动补齐 framework/figures.md 缺失的表规划占位
+  citations_uncited: 1,   // 自动生成 refs_used.md 引用收窄清单
+  placeholder: 1,         // 定位并列出占位符行, 由用户替换(定位)
+};
+
+function qBadge(p) {
+  const q = p.quality || {};
+  const s = q.score;
+  if (s === undefined || s === null) return '';
+  const cls = s >= 70 ? 'ok' : s >= 50 ? 'warn' : 'danger';
+  const label = `${s}分 ${esc(q.level || '')}`;
+  const i = p.issueCount || {};
+  const chips = [];
+  if (i.P0) chips.push(`<span class="q-chip p0">P0×${i.P0}</span>`);
+  if (i.P1) chips.push(`<span class="q-chip p1">P1×${i.P1}</span>`);
+  if (i.P2) chips.push(`<span class="q-chip p2">P2×${i.P2}</span>`);
+  return `<span class="badge ${cls}" style="cursor:default" title="${label}">${label}</span>${chips.join('')}`;
+}
+
+function qSummaryHtml(p) {
+  const top = p.topIssues || [];
+  if (!top.length) return '';
+  return `<div class="q-summary">` + top.map(t =>
+    `<span class="q-sev ${t.severity}">${t.severity}</span><span style="font-size:12px;color:var(--dim);min-width:0">${esc(t.msg)}${t.line ? ' <span style="color:var(--dim2)">L' + t.line + '</span>' : ''}</span>`
+  ).join('') + `</div>`;
+}
+
+function renderPipeline() {
+  const box = document.getElementById('pipelineList');
+  if (!projects.length) { box.innerHTML = '<div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg></span>暂无项目，先创建一个吧</div>'; return; }
+  box.innerHTML = projects.map(p => {
+    const idx = STAGES.indexOf(p.stage);
+    const segs = STAGES.map((s, i) => {
+      const cls = i < idx ? 'done' : i === idx ? 'cur' : 'pend';
+      return `<div class="pl-seg ${cls}" title="${esc(STAGE_LABEL[s])}"><span></span></div>`;
+    }).join('');
+    const pct = p.totalChecks ? Math.round(p.doneChecks / p.totalChecks * 100) : 0;
+    const act = idx >= 0 && idx < STAGES.length - 1
+      ? `<button class="ghost" onclick="event.stopPropagation();advanceProject('${encodeURIComponent(p.path)}', this)">推进 ▶</button>`
+      : `<span class="badge ok">已完成</span>`;
+    const health = (p.health || []).length ? `<span class="badge warn" title="${esc((p.health||[]).join('\n'))}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ${p.health.length} 异常</span>` : '';
+    return `<div class="pl-row" onclick="selectProject(decodeURIComponent('${encodeURIComponent(p.path)}'))">
+      <div class="pl-name"><span class="ico" style="font-size:16px;flex:none">${STAGE_ICON[p.stage] || ''}</span> <span title="${esc(p.path)}">${esc(p.topic)}</span>${health}</div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${qBadge(p)}</div>
+      <div class="pl-segs" title="阶段进度">${segs}</div>
+      <div class="pl-pct ${pct===100?'hi':''}">${pct}%</div>
+      <div class="pl-act">${act}</div>
+    </div>
+    ${qSummaryHtml(p) ? `<div class="q-summary" style="margin:-4px 0 8px 14px">${qSummaryHtml(p)}</div>` : ''}`;
+  }).join('');
+}
+
+async function advanceProject(pathEnc, btn) {
+  const path = decodeURIComponent(pathEnc);
+  const p = projects.find(x => x.path === path);
+  if (!p) return;
+  const idx = STAGES.indexOf(p.stage);
+  if (idx < 0 || idx >= STAGES.length - 1) { toast('已是最后阶段', 'warn'); return; }
+  busy(btn, true);
+  try {
+    const d = await api('/api/cmd', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'stage', stage: STAGES[idx+1], dir: path }) });
+    const out = (d.output || d.error || '');
+    if (d.error || out.includes('')) {
+      const errLine = out.split('\n').find(l => l.includes('')) || out.split('\n')[0] || '无法推进（检查点未全勾或产物缺失）';
+      toast(errLine.replace(/^.*?()/, '$1').slice(0, 80), 'err');
+    } else {
+      toast('已推进 → ' + STAGE_LABEL[STAGES[idx+1]]);
+    }
+    await loadProjects();
+    if (current && current.path === path) await refreshDetail();
+  } finally { busy(btn, false); }
+}
+
+function renderStats(list) {
+  const total = list.length;
+  const active = list.filter(p => p.stage !== 'submit').length;
+  const done = list.filter(p => p.stage === 'submit').length;
+  const unhealthy = list.reduce((s, p) => s + (p.health || []).length, 0);
+  const cards = [
+    { n: total, l: '论文项目', i: '', c1: '#4d6bfe', c2: '#8f9dff' },
+    { n: active, l: '进行中', i: '', c1: '#d29922', c2: '#d29922' },
+    { n: done, l: '已完成', i: '', c1: '#3fb950', c2: '#3fb950' },
+    { n: unhealthy, l: '健康异常项', i: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>', c1: '#f85149', c2: '#f85149' },
+  ];
+  document.getElementById('statCards').innerHTML = cards.map(c =>
+    `<div class="stat" style="--s-c1:${c.c1};--s-c2:${c.c2}">
+       <span class="sico">${c.i}</span>
+       <div class="snum">${c.n}</div>
+       <div class="slabel">${c.l}</div>
+       <div class="sbar"></div>
+     </div>`).join('');
+}
+
+async function loadVisual(projPath, file, line, kw) {
+  const enc = projPath || document.getElementById('visProject').value;
+  const progBox = document.getElementById('visProgress');
+  const chartBox = document.getElementById('visCharts');
+  const prevBox = document.getElementById('visPreview');
+  if (!enc) {
+    ['visProgress','visCharts','visPreview'].forEach(id => document.getElementById(id).classList.add('hidden'));
+    return;
+  }
+  const path = decodeURIComponent(enc);
+  const rel = file || 'manuscript/main.md';
+  const [state, charts, preview] = await Promise.all([
+    api('/api/state?proj=' + encodeURIComponent(path)),
+    api('/api/charts?proj=' + encodeURIComponent(path)),
+    api('/api/preview?proj=' + encodeURIComponent(path) + '&file=' + encodeURIComponent(rel)),
+  ]);
+  if (state && !state.error) {
+    const idx = STAGES.indexOf(state.stage);
+    const total = Object.values(state.stages || {}).reduce((s, x) => s + ((x.items || []).length), 0);
+    const done = Object.values(state.stages || {}).reduce((s, x) => s + ((x.checked || []).length), 0);
+    const pct = total ? Math.round(done / total * 100) : 0;
+    progBox.innerHTML = `<div class="card"><h2><span class="hico">${STAGE_ICON[state.stage]||''}</span>${esc(state.topic)}</h2>
+      <div class="bar">${STAGES.map((s, i) => `<div class="seg ${i < idx ? 'done' : i === idx ? 'cur' : ''}"><span>${STAGE_LABEL[s]}</span></div>`).join('')}</div>
+      <div class="row" style="margin-top:20px"><span class="badge violet">${done}/${total} 检查点</span><span class="badge ok">${pct}%</span><span class="badge">${esc(state.journal || '期刊待推荐')}</span></div></div>`;
+  } else {
+    progBox.innerHTML = '<div class="card"><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>项目状态读取失败</div></div>';
+  }
+  progBox.classList.remove('hidden');
+
+  const chartsList = charts.charts || [];
+  if (chartsList.length) {
+    chartBox.innerHTML = `<div class="card"><h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>自动生成图表（${chartsList.length}）</h2><div class="grid2">${chartsList.map(c => `<div><img class="chart-img" src="${c.data_url}" alt="${esc(c.name)}"><div class="sub" style="text-align:center;margin-top:8px">${esc(c.name)}</div></div>`).join('')}</div></div>`;
+  } else {
+    chartBox.innerHTML = '<div class="card"><h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span>自动生成图表</h2><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span>暂无图表。放入数据后运行 data2paper fill 自动生成。</div></div>';
+  }
+  chartBox.classList.remove('hidden');
+
+  if (preview && preview.html) {
+    const sections = splitPreviewBySections(preview.html);
+    window._pvSections = sections;
+    window._pvSourceBlocks = null;
+    window._pvLocateLine = line || null;
+    window._pvLocateKw = kw || null;
+    // 定位模式: 请求源文本做块级行号映射
+    if (line || kw) {
+      const src = await api('/api/file?proj=' + encodeURIComponent(path) + '&rel=' + encodeURIComponent(rel));
+      if (src && src.text) window._pvSourceBlocks = splitSourceBlocks(src.text);
+    }
+    prevBox.innerHTML = `<div class="card"><h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg></span>稿件分节阅读 <span class="hint">${sections.length} 个章节</span></h2>
+      <div class="pv-tabs" id="pvTabs"></div>
+      <div class="md-preview" id="pvBody"></div></div>`;
+    renderPreviewTab(0);
+  } else {
+    prevBox.innerHTML = '<div class="card"><h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg></span>稿件分节阅读</h2><div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="13" y2="16"/></svg></span>暂无稿件或无法预览。</div></div>';
+  }
+  prevBox.classList.remove('hidden');
+}
+
+/* ── 可视化定位: 源 markdown 块 → 渲染元素 的行号映射 ── */
+function splitSourceBlocks(md) {
+  const lines = md.split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    while (i < lines.length && lines[i].trim() === '') i++;   // 跳过空行, 不产生空块
+    if (i >= lines.length) break;
+    const start = i + 1; // 1-based 行号
+    let j = i;
+    if (/^#{1,6}\s/.test(lines[i])) {                          // 标题行单独成块(与渲染 h2-6 一一对应)
+      blocks.push({ start, end: start, text: lines[i] });
+      i += 1; continue;
+    }
+    if (/^```/.test(lines[i])) {                               // 代码块整体(含内部空行)
+      j = i + 1;
+      while (j < lines.length && !/^```/.test(lines[j])) j++;
+      j = Math.min(j + 1, lines.length);
+      blocks.push({ start, end: j, text: lines.slice(i, j).join('\n') });
+      i = j; continue;
+    }
+    if (/^\s*\|/.test(lines[i]) && i + 1 < lines.length && /^\s*\|/.test(lines[i + 1])) { // 表格整体
+      j = i + 1;
+      while (j < lines.length && /^\s*\|/.test(lines[j])) j++;
+      blocks.push({ start, end: j, text: lines.slice(i, j).join('\n') });
+      i = j; continue;
+    }
+    while (j < lines.length && lines[j].trim() !== '' && !/^```/.test(lines[j])) j++;
+    blocks.push({ start, end: Math.max(j, i + 1), text: lines.slice(i, Math.max(j, i + 1)).join('\n') });
+    i = Math.max(j, i + 1);
+  }
+  return blocks;
+}
+
+function _normText(s) {
+  return (s || '').toLowerCase()
+    .replace(/[\u2018\u2019\u201c\u201d\u00ab\u00bb\u2013\u2014\u2026]/g, ' ')  // 弯引号/弯连字符/省略号(pandoc smart 转义产物)
+    .replace(/[#*`>|\[\]()!\\\-–—_~^"'“”‘’]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+function annotatePreview() {
+  const body = document.getElementById('pvBody');
+  const blocks = window._pvSourceBlocks;
+  if (!body || !blocks) return;
+  const els = Array.from(body.children).filter(e => e.tagName !== 'STYLE');
+  let bi = 0;
+  for (const el of els) {
+    const t = _normText(el.textContent);
+    if (!t || !t.length) continue;
+    for (let k = bi; k < blocks.length; k++) {
+      const bt = _normText(blocks[k].text);
+      if (!bt) { bi = k + 1; continue; }
+      if (bt === t || (bt.length > 8 && (bt.includes(t) || t.includes(bt)))) {
+        el.dataset.line = blocks[k].start;
+        el.dataset.lineEnd = blocks[k].end;
+        bi = k + 1;
+        break;
+      }
+      if (k - bi > 4) break; // 最多跳过 4 个未命中块, 防止错位蔓延
+    }
+  }
+}
+
+function highlightLine(line) {
+  const body = document.getElementById('pvBody');
+  if (!body || !line) return null;
+  let hit = null;
+  body.querySelectorAll('[data-line]').forEach(el => {
+    const s = parseInt(el.dataset.line, 10), e = parseInt(el.dataset.lineEnd || el.dataset.line, 10);
+    if (s <= line && line <= e) {
+      el.classList.add('pv-hit');
+      if (!hit) hit = el;
+    }
+  });
+  if (hit) {
+    hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return hit;
+  }
+  // 未命中精确块: 高亮离目标行最近的前一块
+  let best = null, bestD = 1e9;
+  body.querySelectorAll('[data-line]').forEach(el => {
+    const s = parseInt(el.dataset.line, 10);
+    const d = Math.abs(s - line);
+    if (d < bestD) { bestD = d; best = el; }
+  });
+  if (best) { best.classList.add('pv-hit'); best.scrollIntoView({ behavior: 'smooth', block: 'center' }); return best; }
+  return null;
+}
+
+/* 无行号问题的兜底: 按问题消息中的关键词/词条在预览中匹配并高亮 */
+function highlightByText(kw) {
+  const body = document.getElementById('pvBody');
+  if (!body || !kw) return null;
+  const key = _normText(kw);
+  if (!key) return null;
+  let hit = null;
+  body.querySelectorAll('[data-line]').forEach(el => {
+    if (!hit && _normText(el.textContent).includes(key)) {
+      el.classList.add('pv-hit');
+      hit = el;
+    }
+  });
+  if (hit) {
+    hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return hit;
+  }
+  return null;
+}
+
+function splitPreviewBySections(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const nodes = Array.from(doc.body.childNodes);
+  const hasH2 = nodes.some(n => n.nodeType === 1 && n.tagName === 'H2');
+  if (!hasH2) return [{ title: '全文', html }];
+  // 「全文」tab = 整篇文章(所有节点), 之后按 H2 分节供跳读
+  const sections = [{ title: '全文', nodes: [...nodes] }];
+  let cur = null;
+  nodes.forEach(n => {
+    if (n.nodeType === 1 && n.tagName === 'H2') {
+      cur = { title: n.textContent.trim() || '未命名章节', nodes: [] };
+      sections.push(cur);
+    }
+    if (cur) cur.nodes.push(n);
+  });
+  return sections.map(s => ({ title: s.title, html: s.nodes.map(x => x.outerHTML).join('') }));
+}
+
+function renderPreviewTab(i) {
+  const secs = window._pvSections || [];
+  const tabs = document.getElementById('pvTabs');
+  const body = document.getElementById('pvBody');
+  if (!tabs || !body) return;
+  const total = secs.reduce((s, x) => s + (x.html.match(/<h[2-6]/g) || []).length, 0);
+  tabs.innerHTML = secs.map((s, j) => {
+    const cnt = (s.html.match(/<h[2-6]/g) || []).length;
+    return `<button class="pv-tab ${j===i?'on':''}" onclick="renderPreviewTab(${j})">${esc(s.title)}${cnt?'<span class="cnt">'+cnt+'</span>':''}</button>`;
+  }).join('');
+  body.innerHTML = secs[i].html;
+  // 定位模式下: 每次渲染后重建行号标注并重放高亮(行号优先, 无行号时按关键词匹配)
+  if (window._pvSourceBlocks) {
+    annotatePreview();
+    if (window._pvLocateLine) highlightLine(window._pvLocateLine);
+    else if (window._pvLocateKw) highlightByText(window._pvLocateKw);
+  }
+}
+
+async function selectProject(path) {
+  current = projects.find(p => p.path === path) || {path};
+  document.querySelectorAll('.proj').forEach(el => el.classList.toggle('sel', decodeURIComponent(el.dataset.path) === path));
+  document.getElementById('detail').classList.remove('hidden');
+  document.getElementById('dTitleText').textContent = (current.topic || path) + ' — ' + (current.journal || '期刊待推荐');
+  await refreshDetail();
+}
+
+/* URL ?sel=项目路径 支持: 打开页面即选中项目(便于分享/恢复/自动化验证) */
+function selectFromUrl() {
+  const m = location.search.match(/[?&]sel=([^&]+)/);
+  if (!m) return;
+  const path = decodeURIComponent(m[1]);
+  // 规范化路径分隔符, 兼容 URL 中的 / 与后端返回的 \ (Windows)
+  const norm = s => String(s || '').replace(/\\/g, '/');
+  const target = norm(path);
+  let tries = 0;
+  const t = setInterval(() => {
+    tries += 1;
+    if (projects.length && projects.some(p => norm(p.path) === target)) {
+      clearInterval(t);
+      selectProject(projects.find(p => norm(p.path) === target).path);
+      locateFromUrl();
+    } else if (tries > 60) {
+      clearInterval(t); // 5s 超时, 项目不存在则放弃
+    }
+  }, 100);
+}
+
+/* URL ?locate=file|line[|keyword]: 选中项目后直接在可视化预览中标明问题位置 */
+function locateFromUrl() {
+  const m = location.search.match(/[?&]locate=([^&]+)/);
+  if (!m) return;
+  const parts = decodeURIComponent(m[1]).split('|');
+  const file = parts[0] || 'manuscript/main.md';
+  const line = parseInt(parts[1], 10) || 0;
+  const kw = parts[2] || null;
+  setTimeout(() => qLocate(file, line, kw), 800); // 等详情页与预览就绪
+}
+
+async function refreshDetail() {
+  if (!current || !current.path) return;
+  const d = await api('/api/state?proj=' + encodeURIComponent(current.path));
+  if (d.error) { toast(d.error, 'err'); return; }
+  detail = d;
+  current.topic = d.topic; current.journal = d.journal; current.stage = d.stage;
+  document.getElementById('dTitleText').textContent = (d.topic || current.path) + ' — ' + (d.journal || '期刊待推荐');
+  const idx = STAGES.indexOf(d.stage);
+  document.getElementById('stageBar').innerHTML = STAGES.map((s,i) =>
+    `<div class="seg ${i<idx?'done':i===idx?'cur':''}"><span>${STAGE_ICON[s]} ${STAGE_LABEL[s]}</span></div>`).join('');
+  // 详情卡默认展示最近一次 dashboard 质量摘要(来自项目总览数据), 点击「运行质量检查」才重新计算
+  const cached = projects.find(p => p.path === current.path);
+  if (cached && (cached.quality || cached.topIssues)) renderQualitySummary(cached);
+  await renderCheckpoints();
+  await renderFiles();
+  await loadIntake();
+  hidePre('cmdOut');
+}
+
+function renderQualitySummary(p) {
+  const box = document.getElementById('qualityBox');
+  if (!box) return;
+  const q = p.quality || {};
+  const s = q.score;
+  if (s === undefined || s === null) { box.innerHTML = '<div class="empty">点击「运行质量检查」查看问题清单与修复建议</div>'; return; }
+  const scoreCls = s >= 70 ? 'good' : s >= 50 ? 'mid' : 'bad';
+  const issues = p.topIssues || [];
+  const ic = p.issueCount || {};
+  let html = `<div class="q-score-bar">
+      <div class="q-score-num ${scoreCls}">${s}</div>
+      <div style="flex:1">
+        <div class="q-score-track"><div class="q-score-fill" style="width:${s}%"></div></div>
+        <div class="q-score-lv">${esc(q.level || '—')} · P0=${ic.P0 ?? 0} P1=${ic.P1 ?? 0} P2=${ic.P2 ?? 0} · 前 ${issues.length} 条(完整清单点上方按钮)</div>
+      </div>
+    </div>`;
+  if (issues.length) {
+    html += issues.map((it, i) => {
+      const fix = QTYPE_FIX[it.type] || '针对该问题的具体位置修改正文/产物, 保存后重新运行质量检查验证。';
+      const file = it.file || 'manuscript/main.md';
+      const loc = (file.replace(/^.*?(?:manuscript|framework|review|submit|research|journal)\//, '')) + (it.line ? ':' + it.line : '');
+      const auto = QTYPE_AUTOFIX[it.type] ? `<button class="q-btn fix" onclick="qFix('${it.type}', event)">一键修复</button>` : '';
+      return `<div class="q-item" id="qi${i}" data-msg="${esc(it.msg)}">
+        <div class="q-head" onclick="toggleQItem(${i})">
+          <span class="q-sev ${it.severity}">${it.severity}</span>
+          <span class="q-msg">${esc(it.msg)}</span>
+          ${loc ? `<span class="q-loc">${esc(loc)}</span>` : ''}
+          <button class="q-btn" onclick="qLocate('${esc(file)}', ${it.line || 0}, event)">定位</button>
+          ${auto}
+        </div>
+        <div class="q-fix"><b>怎么改: </b>${esc(fix)}</div>
+      </div>`;
+    }).join('');
+  } else {
+    html += '<div class="empty">✅ 未发现质量问题</div>';
+  }
+  box.innerHTML = html;
+}
+
+async function loadIntake() {
+  if (!current || !current.path) return;
+  const d = await api('/api/intake?proj=' + encodeURIComponent(current.path));
+  document.getElementById('intakeText').value = d.text || '';
+}
+
+async function saveIntake() {
+  if (!current || !current.path) { toast('请先选择项目', 'warn'); return; }
+  const d = await api('/api/intake', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ project: current.path, content: document.getElementById('intakeText').value }) });
+  if (d.error) { toast(d.error, 'err'); return; }
+  toast('项目信息已保存');
+}
+
+async function renderCheckpoints() {
+  const box = document.getElementById('checkpoints');
+  if (!detail || !detail.stage) { box.innerHTML = '<div class="empty">当前阶段未知</div>'; return; }
+  const st = detail.stages[detail.stage];
+  if (!st || !st.items.length) { box.innerHTML = '<div class="empty">暂无检查点</div>'; return; }
+  const checked = new Set(st.checked);
+  const allDone = st.items.length === checked.size;
+  box.innerHTML = (allDone ? '<div class="badge ok" style="margin-bottom:8px">当前阶段检查点全部完成</div>' : '') +
+    st.items.map((item, i) => {
+      const n = i + 1;
+      const done = checked.has(n);
+      return `<div class="ck ${done?'done':''}" onclick="doCheck(${n})" title="点击${done?'取消':'完成'}该项">
+        <span class="dot">${done?'✓':''}</span><span class="txt">${esc(item)}</span></div>`;
+    }).join('');
+}
+
+async function doCheck(n) {
+  await api('/api/cmd', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ action:'check', stage: current.stage, n, dir: current.path }) });
+  await refreshDetail();
+}
+
+async function renderFiles() {
+  const d = await api('/api/tree?proj=' + encodeURIComponent(current.path));
+  const box = document.getElementById('files');
+  if (d.error) { box.innerHTML = '<div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>' + esc(d.error) + '</div>'; return; }
+  box.innerHTML = d.tree.map(g => '<div class="dirline">' + esc(g.dir) + '</div>' +
+    g.files.map(f => `<span class="fileitem" onclick="openFile('${encodeURIComponent(g.dir + '/' + f.name)}')">${esc(f.name)}</span>`).join('')).join('');
+  hidePre('fileOut');
+}
+
+async function openFile(rel) {
+  const d = await api('/api/file?proj=' + encodeURIComponent(current.path) + '&rel=' + encodeURIComponent(rel));
+  const out = document.getElementById('fileOut');
+  if (d.image) {
+    out.innerHTML = '—— ' + esc(decodeURIComponent(rel)) + ' ——<br><img class="chart-img" src="data:' + d.mime + ';base64,' + d.image + '">';
+    out.classList.remove('hidden');
+  } else if (d.text) {
+    out.textContent = '—— ' + decodeURIComponent(rel) + ' ——\n\n' + d.text;
+    out.classList.remove('hidden');
+  } else { toast('文件不可读', 'warn'); }
+}
+
+async function doCmd(action, extra = {}) {
+  if (!current && !extra.dir) { toast('请先选择项目', 'warn'); return; }
+  const body = { action, dir: current ? current.path : '', ...extra };
+  const d = await api('/api/cmd', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  showPre('cmdOut', d.output || d.error || '', d.error ? 'err' : '');
+  await refreshDetail();
+}
+
+async function doInit() {
+  const topic = document.getElementById('topic').value.trim();
+  if (!topic) { toast('请输入研究方向', 'warn'); return; }
+  const btn = document.getElementById('btnInit');
+  busy(btn, true);
+  try {
+    const d = await api('/api/init', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        topic,
+        journal: document.getElementById('journal').value.trim(),
+        type: document.getElementById('paperType').value,
+      }) });
+    showPre('initOut', d.output || d.error || '', d.error ? 'err' : 'ok');
+    await loadProjects();
+    if (!d.error) toast('项目创建成功');
+  } finally { busy(btn, false); }
+}
+
+async function doRecommend() {
+  const topic = document.getElementById('topic').value.trim();
+  if (!topic) { toast('先输入研究方向', 'warn'); return; }
+  const d = await api('/api/cmd', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ action:'recommend', topic }) });
+  showPre('initOut', d.output || d.error || '', d.error ? 'err' : '');
+}
+
+async function doStage(force) {
+  const idx = STAGES.indexOf(current.stage);
+  if (idx < 0 || idx >= STAGES.length - 1) { toast('已是最后阶段', 'warn'); return; }
+  await doCmd('stage', { stage: STAGES[idx+1], force: !!force });
+}
+
+async function doReviewBook() { await doCmd('review-book'); }
+async function doReviewAuto() { await doCmd('review-auto'); }
+
+function openDir() {
+  const p = current.path;
+  const a = document.createElement('a');
+  a.href = 'file:///' + encodeURI(p.replace(/\\/g, '/'));
+  a.target = '_blank';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+// ── 技能管理 ─────────────────────────────
+async function loadSkills() {
+  const d = await api('/api/skills');
+  skills = d.skills || [];
+  renderSkills();
+}
+
+function renderSkills() {
+  const q = (document.getElementById('skillSearch').value || '').trim().toLowerCase();
+  const box = document.getElementById('skillList');
+  const list = skills.filter(s => !q || s.name.toLowerCase().includes(q) || (s.description||'').toLowerCase().includes(q));
+  if (!list.length) { box.innerHTML = '<div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>没有匹配的技能</div>'; return; }
+  box.innerHTML = '<div class="sub">共 ' + list.length + ' 个技能</div>' + list.map(s => `<div class="skill">
+    <div style="flex:1;min-width:0"><div class="name">${esc(s.name)}</div><div class="desc">${esc(s.description || '(无描述)')}</div></div>
+    <div class="switch ${s.enabled?'on':''}" onclick="toggleSkill('${esc(s.name)}', ${!s.enabled})"></div>
+  </div>`).join('');
+}
+
+async function toggleSkill(name, enabled) {
+  const d = await api('/api/skills/toggle', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ name, enabled }) });
+  if (d.error) toast(d.error, 'err'); else { toast((enabled?'已启用':'已禁用') + ' ' + name); await loadSkills(); }
+}
+
+// ── 数据分析 ─────────────────────────────
+async function loadProjectOptions() {
+  const d = await api('/api/projects');
+  const opts = d.map(p => `<option value="${encodeURIComponent(p.path)}">${esc(p.topic)} (${esc(p.stageLabel)})</option>`).join('');
+  document.getElementById('dataProject').innerHTML = '<option value="">不保存到项目（仅预览）</option>' + opts;
+  document.getElementById('aiProject').innerHTML = '<option value="">选择项目</option>' + opts;
+  const tbSel = document.getElementById('tbProject');
+  if (tbSel) tbSel.innerHTML = '<option value="">选择项目</option>' + opts;
+  const expSel = document.getElementById('tbExportProject');
+  if (expSel) expSel.innerHTML = '<option value="">选择项目</option>' + opts;
+  const impSel = document.getElementById('tbImportTarget');
+  if (impSel) impSel.innerHTML = '<option value="">选择目标项目</option>' + opts;
+  const visSel = document.getElementById('visProject');
+  if (visSel) visSel.innerHTML = '<option value="">选择项目</option>' + opts;
+  const sfSel = document.getElementById('sfProject');
+  if (sfSel) sfSel.innerHTML = '<option value="">不保存到项目（仅预览）</option>' + opts;
+  const refSel = document.getElementById('refProject');
+  if (refSel) refSel.innerHTML = '<option value="">不写入项目</option>' + opts;
+}
+
+async function parseColumns() {
+  const filename = document.getElementById('dataFilename').value.trim() || 'data.csv';
+  const content = document.getElementById('dataContent').value;
+  if (!content) { toast('请先粘贴数据', 'warn'); return; }
+  const d = await api('/api/data/columns', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ filename, content }) });
+  if (d.error) { toast(d.error, 'err'); document.getElementById('dataColumnsInfo').textContent = d.error; return; }
+  const xSel = document.getElementById('chartX');
+  const ySel = document.getElementById('chartY');
+  xSel.innerHTML = '<option value="">X / 类别列</option>' + d.columns.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  ySel.innerHTML = '<option value="">Y / 数值列</option>' + d.columns.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  document.getElementById('dataColumnsInfo').textContent = `解析到 ${d.columns.length} 列：${d.columns.join(', ')}`;
+}
+
+async function generateChart() {
+  const filename = document.getElementById('dataFilename').value.trim() || 'data.csv';
+  const content = document.getElementById('dataContent').value;
+  if (!content) { toast('请先粘贴数据', 'warn'); return; }
+  const projEnc = document.getElementById('dataProject').value;
+  const project = projEnc ? decodeURIComponent(projEnc) : '';
+  const body = {
+    project,
+    filename,
+    content,
+    chart_type: document.getElementById('chartType').value,
+    x: document.getElementById('chartX').value || null,
+    y: document.getElementById('chartY').value || null,
+    title: document.getElementById('chartTitle').value.trim(),
+  };
+  const d = await api('/api/data/analyze', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const box = document.getElementById('chartResult');
+  if (d.error) { box.innerHTML = '<div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>' + esc(d.error) + '</div>'; return; }
+  let statsHtml = '';
+  if (d.stats && Object.keys(d.stats).length) {
+    statsHtml = '<table><tr><th>列</th><th>数量</th><th>均值</th><th>最小</th><th>最大</th><th>标准差</th></tr>' +
+      Object.entries(d.stats).map(([c, s]) => `<tr><td>${esc(c)}</td><td>${s.count}</td><td>${s.mean}</td><td>${s.min}</td><td>${s.max}</td><td>${s.stdev}</td></tr>`).join('') + '</table>';
+  }
+  box.innerHTML = `<div class="sub" style="margin-top:10px">已生成 ${esc((d.format||'').toUpperCase())} 图表${d.rel ? ' · ' + esc(d.rel) : ''}</div>
+    <img class="chart-img" src="${d.data_url}" alt="chart">${statsHtml}`;
+}
+
+// ── 文献工具 ─────────────────────────────
+async function searchLiterature() {
+  const query = document.getElementById('litQuery').value.trim();
+  if (!query) { toast('请输入检索关键词', 'warn'); return; }
+  const sources = [];
+  if (document.getElementById('litOpenalex').checked) sources.push('openalex');
+  if (document.getElementById('litArxiv').checked) sources.push('arxiv');
+  if (document.getElementById('litCrossref').checked) sources.push('crossref');
+  if (document.getElementById('litPubmed').checked) sources.push('pubmed');
+  const limit = parseInt(document.getElementById('litLimit').value) || 10;
+  const d = await api('/api/tools/search', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ query, sources, limit }) });
+  if (d.error) { showPre('litOut', '错误: ' + d.error, 'err'); return; }
+  const lines = (d.results || []).map((r, i) => {
+    const authors = (r.authors || []).slice(0,5).join(', ');
+    return `${i+1}. [${r.source}] ${r.title || '(无标题)'} (${r.year || '?'})\n   作者: ${authors || '未知'}\n   DOI: ${r.doi || '-'}\n   出处: ${r.venue || '-'}`;
+  });
+  showPre('litOut', lines.length ? lines.join('\n\n') : '无结果');
+}
+
+async function verifyBib() {
+  const bibtex = document.getElementById('bibInput').value;
+  if (!bibtex.trim()) { toast('请粘贴 BibTeX', 'warn'); return; }
+  const d = await api('/api/tools/verify_bib', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ bibtex }) });
+  const box = document.getElementById('bibOut');
+  if (d.error) { box.innerHTML = '<div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg></span>' + esc(d.error) + '</div>'; return; }
+  const rows = (d.results || []).map(r => `<tr>
+    <td>${esc(r.id || '')}</td>
+    <td>${esc((r.title || '').slice(0,60))}</td>
+    <td>${esc(r.year || '')}</td>
+    <td>${esc((r.doi || '').slice(0,30))}</td>
+    <td>${esc(r.status || '')}</td>
+    <td>${esc(r.note || '')}</td>
+  </tr>`).join('');
+  box.innerHTML = '<table><tr><th>Key</th><th>标题</th><th>年份</th><th>DOI</th><th>状态</th><th>说明</th></tr>' + rows + '</table>';
+}
+
+async function buildRefs() {
+  const query = document.getElementById('refQuery').value.trim();
+  if (!query) { toast('请输入研究方向/关键词', 'warn'); return; }
+  const enc = document.getElementById('refProject').value;
+  const project = enc ? decodeURIComponent(enc) : '';
+  const limit = parseInt(document.getElementById('refLimit').value) || 30;
+  const d = await api('/api/tools/build_refs', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ query, project, sources:['openalex','arxiv','crossref','pubmed'], limit, min: 80 }) });
+  showPre('refBuildOut', d.error ? ('错误: ' + d.error) : JSON.stringify(d, null, 2), d.error ? 'err' : '');
+}
+
+// ── 质量诊断(项目详情内) ─────────────────────────
+async function runQuality() {
+  if (!current || !current.path) { toast('请先选择项目', 'warn'); return; }
+  const box = document.getElementById('qualityBox');
+  const st = document.getElementById('qStatus');
+  st.textContent = '正在运行质量门禁… (约 2-5 秒)';
+  box.innerHTML = '<div class="empty"><span class="eico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>检查中…</div>';
+  try {
+    const d = await api('/api/tools/quality_check', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ project: current.path }) });
+    st.textContent = '';
+    if (d.error) { box.innerHTML = '<div class="empty">错误: ' + esc(d.error) + '</div>'; return; }
+    const issues = d.issues || [];
+    const s = d.score || {};
+    const score = s.score ?? 0;
+    const scoreCls = score >= 70 ? 'good' : score >= 50 ? 'mid' : 'bad';
+    const level = s.level || '—';
+    let html = `<div class="q-score-bar">
+      <div class="q-score-num ${scoreCls}">${score}</div>
+      <div style="flex:1">
+        <div class="q-score-track"><div class="q-score-fill" style="width:${score}%"></div></div>
+        <div class="q-score-lv">${esc(level)} · P0=${s.p0 ?? 0} P1=${s.p1 ?? 0} P2=${s.p2 ?? 0} · 共 ${issues.length} 条</div>
+      </div>
+    </div>`;
+    if (!issues.length) { html += '<div class="empty">✅ 未发现质量问题</div>'; }
+    else {
+      const order = {P0:0, P1:1, P2:2};
+      const sorted = [...issues].sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
+      html += sorted.map((it, i) => {
+        const fix = QTYPE_FIX[it.type] || '针对该问题的具体位置修改正文/产物, 保存后重新运行质量检查验证。';
+        const loc = (it.file ? it.file.replace(/^.*?(?:manuscript|framework|review|submit|research|journal)\//, '') : '') + (it.line ? ':' + it.line : '');
+        const auto = QTYPE_AUTOFIX[it.type] ? `<button class="q-btn fix" onclick="qFix('${it.type}', event)">一键修复</button>` : '';
+        const open = `<button class="q-btn" onclick="qLocate('${esc(it.file || 'manuscript/main.md')}'${it.line ? ',' + it.line : ',0'}, event)">定位</button>`;
+        return `<div class="q-item" id="qi${i}" data-msg="${esc(it.msg)}">
+          <div class="q-head" onclick="toggleQItem(${i})">
+            <span class="q-sev ${it.severity}">${it.severity}</span>
+            <span class="q-msg">${esc(it.msg)}</span>
+            ${loc ? `<span class="q-loc">${esc(loc)}</span>` : ''}
+            ${open}
+            ${auto}
+          </div>
+          <div class="q-fix"><b>怎么改: </b>${esc(fix)}</div>
+        </div>`;
+      }).join('');
+    }
+    box.innerHTML = html;
+    toast(`质量分 ${score} (${level})`);
+  } catch (e) {
+    st.textContent = '';
+    box.innerHTML = '<div class="empty">运行失败: ' + esc(String(e && e.message || e)) + '</div>';
+  }
+}
+
+function toggleQItem(i) {
+  // 兼容数字 id(生成于 runQuality/renderQualitySummary) 与字符串 id 两种调用
+  const el = document.getElementById('qi' + i) || document.getElementById(i) || document.getElementById('qsum' + i);
+  if (el) el.classList.toggle('open');
+}
+
+/* 从问题消息提取高亮关键词(引号内词条优先, 否则取前 16 字符) */
+function kwFromMsg(msg) {
+  const m = (msg || '').match(/[“"『「]([^”"』」]{2,60})[”"』」]/);
+  if (m) return m[1];
+  return (msg || '').trim().slice(0, 16);
+}
+
+/* 定位问题到可视化预览中标明, 而非仅打开文本
+   兼容两种调用: qLocate(file, line, event) 与 qLocate(file, line, keyword, event) */
+async function qLocate(file, line, kw, ev) {
+  // 旧调用把 event 放在第三参: 若第三参是对象则视为 event, 关键词置空
+  if (kw && typeof kw === 'object') { ev = kw; kw = null; }
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  if (!current || !current.path) { toast('请先选择项目', 'warn'); return; }
+  if (!kw && ev && ev.target) {
+    const qi = ev.target.closest('.q-item');
+    if (qi && qi.dataset.msg) kw = kwFromMsg(qi.dataset.msg);
+  }
+  if (/\.(md|markdown)$/i.test(file)) {
+    // Markdown 产物 → 切到可视化预览视图, 在渲染中标明问题所在块
+    window._locating = true; // 阻止 switchView 触发的 autoLoadVisual 覆盖定位参数
+    try {
+      switchView('visual');
+      const sel = document.getElementById('visProject');
+      if (sel) {
+        const enc = encodeURIComponent(current.path);
+        if (![...sel.options].some(o => o.value === enc)) {
+          const opt = document.createElement('option');
+          opt.value = enc;
+          opt.textContent = current.topic || current.path;
+          sel.appendChild(opt);
+        }
+        sel.value = enc;
+      }
+      await loadVisual(current.path, file, line, kw);
+      const hit = document.querySelector('#pvBody .pv-hit');
+      const short = file.replace(/^.*?(?:manuscript|framework|review|submit|research|journal)\//, '');
+      toast(hit
+        ? '✅ 已在可视化预览中标明: ' + short + (line ? ' 第 ' + line + ' 行' : (kw ? '（含“' + kw.slice(0, 12) + '”）' : ''))
+        : '已打开预览: ' + short + '（未能精确命中，可点问题行展开查看详情）');
+    } finally {
+      window._locating = false;
+    }
+    return;
+  }
+  // 非 Markdown(如图片) → 保留原文件预览
+  const d = await api('/api/file?proj=' + encodeURIComponent(current.path) + '&rel=' + encodeURIComponent(file));
+  const out = document.getElementById('fileOut');
+  if (d.text) {
+    const lines = d.text.split('\n');
+    let shown = lines;
+    if (line && lines.length > 40) {
+      const from = Math.max(0, line - 5), to = Math.min(lines.length, line + 4);
+      shown = ['—— ' + file + ' (第 ' + line + ' 行附近) ——', '…']
+        .concat(lines.slice(from, to).map((l, j) => String(from + j + 1).padStart(4) + ' | ' + l))
+        .concat(['…']);
+    } else {
+      shown = ['—— ' + file + ' ——', ''].concat(lines.map((l, j) => String(j + 1).padStart(4) + ' | ' + l));
+    }
+    out.textContent = shown.join('\n');
+    out.classList.remove('hidden');
+    out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    toast('已定位到 ' + file + (line ? ' 第 ' + line + ' 行' : ''));
+  } else if (d.image) {
+    openFile(file);
+  } else { toast('文件不可读: ' + file, 'warn'); }
+}
+
+/* 一键修复可自动修复的问题类型, 其余提示人工修改 */
+async function qFix(type, ev) {
+  if (ev) ev.stopPropagation();
+  if (!current || !current.path) { toast('请先选择项目', 'warn'); return; }
+  const d = await api('/api/tools/qfix', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ project: current.path, issue_type: type }) });
+  if (d.error) { toast(d.error, 'err'); return; }
+  toast(d.msg || '修复完成', d.ok ? 'ok' : 'warn');
+  if (d.ok) {
+    // 刷新详情与质量诊断
+    await refreshDetail();
+    setTimeout(runQuality, 600);
+  } else if (d.file) {
+    qLocate(d.file, d.line || null);
+  }
+}
+
+// ── 工具箱 ─────────────────────────────
+async function tbFillResults() {
+  const enc = document.getElementById('tbProject').value;
+  if (!enc) { toast('请先选择项目', 'warn'); return; }
+  const d = await api('/api/data2paper/fill', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ project: decodeURIComponent(enc) }) });
+  showPre('tbFillOut', d.output || d.error || '', d.error ? 'err' : 'ok');
+}
+
+async function tbExport() {
+  const enc = document.getElementById('tbExportProject').value;
+  if (!enc) { toast('请先选择项目', 'warn'); return; }
+  const d = await api('/api/export', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ project: decodeURIComponent(enc), format: document.getElementById('tbExportFormat').value }) });
+  showPre('tbExportOut', d.file || d.error || '', d.error ? 'err' : 'ok');
+}
+
+// ── 科研绘图 (sci-figure) ─────────────────────────
+async function sfLoadStatus() {
+  const d = await api('/api/tools/sci_figure/settings');
+  const st = document.getElementById('sfApiStatus');
+  const ks = document.getElementById('sfKeyStatus');
+  if (d.api_key_set) {
+    st.innerHTML = '<span class="dot"></span>图片 API 已配置';
+    st.style.color = '';
+    if (ks) ks.textContent = '已设置';
+  } else {
+    st.innerHTML = '<span class="dot" style="background:var(--warn)"></span>未配置图片 API';
+    if (ks) ks.textContent = '未设置';
+  }
+  if (d.base_url) document.getElementById('sfBaseUrl').value = d.base_url;
+  if (d.model) document.getElementById('sfModel').value = d.model;
+}
+function sfToggleCfg() {
+  const el = document.getElementById('sfCfg');
+  el.classList.toggle('hidden');
+  if (!el.classList.contains('hidden')) sfLoadStatus();
+}
+async function sfSaveCfg() {
+  const btn = event.target;
+  busy(btn, true);
+  try {
+    const d = await api('/api/tools/sci_figure/settings', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        base_url: document.getElementById('sfBaseUrl').value.trim(),
+        model: document.getElementById('sfModel').value.trim(),
+        api_key: document.getElementById('sfApiKey').value,
+        size: document.getElementById('sfSize').value,
+      }) });
+    if (d.error) { toast(d.error, 'err'); return; }
+    document.getElementById('sfApiKey').value = '';
+    toast('图片 API 配置已保存');
+    sfLoadStatus();
+  } finally { busy(btn, false); }
+}
+async function generateSciFigure() {
+  const prompt = document.getElementById('sfPrompt').value.trim();
+  if (!prompt) { toast('请描述要生成的图', 'warn'); return; }
+  const enc = document.getElementById('sfProject').value;
+  const btn = event.target;
+  const out = document.getElementById('sfOut');
+  const res = document.getElementById('sfResult');
+  busy(btn, true);
+  out.classList.remove('hidden');
+  out.textContent = '正在调用图片生成 API（可能需要 30-90 秒）…';
+  res.innerHTML = '';
+  try {
+    const d = await api('/api/tools/sci_figure', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        prompt,
+        project: enc ? decodeURIComponent(enc) : '',
+        name: document.getElementById('sfName').value.trim() || null,
+        size: document.getElementById('sfSize').value,
+      }) });
+    if (d.error) { out.textContent = '生成失败: ' + d.error; out.classList.add('errout'); return; }
+    out.textContent = '生成成功' + (d.time ? `（耗时 ${d.time}s）` : '') + (d.file ? `，已保存到 ${d.file}` : '');
+    out.classList.remove('errout'); out.classList.add('okout');
+    res.innerHTML = `<img class="chart-img" src="data:image/${d.format || 'png'};base64,${d.image_b64}" alt="AI 生成图">`
+      + (d.file ? `<div class="sub" style="text-align:center;margin-top:8px">${esc(d.file)} — 稿件中插入: ![](${esc(d.file)})</div>` : '');
+  } catch (e) {
+    out.textContent = '调用失败: ' + String(e && e.message || e);
+    out.classList.add('errout');
+  } finally { busy(btn, false); }
+}
+
+async function tbImportDocx() {
+  const path = document.getElementById('tbImportDocx').value.trim();
+  if (!path) { toast('请填写文件路径(docx 或 pdf)', 'warn'); return; }
+  const enc = document.getElementById('tbImportTarget').value;
+  if (!enc) { toast('请选择目标项目', 'warn'); return; }
+  const ext = (path.split('.').pop() || '').toLowerCase();
+  const isPdf = ext === 'pdf';
+  const btn = event && event.target;
+  if (btn) busy(btn, true);
+  try {
+    const body = isPdf ? { pdf: path, project: decodeURIComponent(enc) } : { docx: path, project: decodeURIComponent(enc) };
+    const d = await api('/api/import_' + (isPdf ? 'pdf' : 'docx'), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    if (d.error) { showPre('tbImportOut', '错误: ' + d.error, 'err'); return; }
+    showPre('tbImportOut',
+      `✔ 已导入 ${isPdf ? 'PDF' : 'docx'} → ${d.file}\n\n字符 ${d.chars} · 段落 ${d.paragraphs} · 标题 ${d.headings} · 表格 ${d.tables} · 图片 ${d.images ?? 0}${d.pages ? ' · 页数 ' + d.pages : ''}\n\n产物: ${d.file}\n图片目录: ${d.image_dir || '—'}`, 'ok');
+    toast((isPdf ? 'PDF' : 'docx') + ' 导入完成');
+  } finally { if (btn) busy(btn, false); }
+}
+
+async function tbFormatRefs() {
+  const bibtex = document.getElementById('tbBib').value;
+  if (!bibtex.trim()) { toast('请粘贴 BibTeX', 'warn'); return; }
+  const d = await api('/api/tools/format_refs', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ bibtex, style: document.getElementById('tbRefStyle').value }) });
+  if (d.error) { showPre('tbRefOut', '错误: ' + d.error, 'err'); return; }
+  showPre('tbRefOut', (d.references || []).join('\n'));
+}
+
+async function tbAuditStats() {
+  const content = document.getElementById('tbStatsText').value;
+  if (!content.trim()) { toast('请粘贴稿件文本', 'warn'); return; }
+  const d = await api('/api/tools/audit_stats', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ content }) });
+  if (d.error) { showPre('tbStatsOut', '错误: ' + d.error, 'err'); return; }
+  const lines = (d.issues || []).map(x => `[L${x.line}] ${x.type}: ${x.msg}\n  ${x.text}`).join('\n');
+  showPre('tbStatsOut', lines || '无问题', lines ? '' : 'ok');
+}
+
+async function tbOriginality() {
+  const content = document.getElementById('tbOrigText').value;
+  if (!content.trim()) { toast('请粘贴待检查文本', 'warn'); return; }
+  const corpus = document.getElementById('tbCorpus').value.trim();
+  const d = await api('/api/tools/originality', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ content, corpus }) });
+  if (d.error) { showPre('tbOrigOut', '错误: ' + d.error, 'err'); return; }
+  const lines = (d.results || []).map(r => `${r.file}  overlap=${r.overlap}  shingles=${r.shared_shingles}`).join('\n');
+  showPre('tbOrigOut', lines || '未发现明显重复', lines ? '' : 'ok');
+}
+
+// ── AI 助手 ─────────────────────────────
+async function loadAiSettings() {
+  const d = await api('/api/ai/settings');
+  document.getElementById('aiBaseUrl').value = d.base_url || '';
+  document.getElementById('aiModel').value = d.model || '';
+  document.getElementById('aiTemp').value = d.temperature ?? 0.7;
+  const st = document.getElementById('aiKeyStatus');
+  st.textContent = d.api_key_set ? ('已设置' + (d.api_key_env ? '（环境变量）' : '（本地配置）')) : '未设置';
+  st.style.color = d.api_key_set ? 'var(--ok)' : 'var(--danger)';
+}
+
+async function saveAiSettings() {
+  const d = await api('/api/ai/settings', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({
+      base_url: document.getElementById('aiBaseUrl').value.trim(),
+      model: document.getElementById('aiModel').value.trim(),
+      temperature: parseFloat(document.getElementById('aiTemp').value) || 0.7,
+      api_key: document.getElementById('aiApiKey').value.trim(),
+    }) });
+  if (d.error) toast(d.error, 'err'); else { toast('AI 配置已保存'); loadAiSettings(); }
+}
+
+async function sendChat() {
+  const prompt = document.getElementById('aiPrompt').value.trim();
+  if (!prompt) { toast('请输入任务描述', 'warn'); return; }
+  const useTools = document.getElementById('aiTools').checked;
+  const d = await api('/api/ai/chat', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ prompt, tools: useTools }) });
+  if (d.error) { showPre('aiChatOut', '错误: ' + d.error, 'err'); return; }
+  let out = d.reply;
+  if (d.trace && d.trace.length) {
+    out = '工具调用 ' + d.trace.length + ' 次：\n' +
+      d.trace.map(t => `  · [${t.tool}] ${esc(t.args).slice(0, 100)} → ${esc(t.result).slice(0, 90)}…`).join('\n') +
+      '\n\n' + out;
+  }
+  showPre('aiChatOut', out, 'ok');
+}
+
+async function autoGenerate() {
+  const projEnc = document.getElementById('aiProject').value;
+  if (!projEnc) { toast('请先选择项目', 'warn'); return; }
+  const project = decodeURIComponent(projEnc);
+  const stage = document.getElementById('aiStage').value;
+  const d = await api('/api/ai/generate', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ project, stage }) });
+  if (d.error) { showPre('aiGenOut', '错误: ' + d.error, 'err'); return; }
+  if (d.message) { showPre('aiGenOut', d.message); return; }
+  const lines = ['AI 已生成 ' + (d.generated || d.files.length) + ' 个产物:'];
+  (d.files || []).forEach(f => lines.push('\n—— ' + f.file + ' ——\n' + f.content));
+  if (d.auto_checks) {
+    lines.push('\n\n自动核验结果:');
+    d.auto_checks.forEach(c => lines.push('  ' + c.file + ': ' + (c.checks || []).join('; ')));
+  }
+  showPre('aiGenOut', lines.join('\n'), 'ok');
+}
+
+async function autoCompleteStage() {
+  const projEnc = document.getElementById('aiProject').value;
+  if (!projEnc) { toast('请先选择项目', 'warn'); return; }
+  const project = decodeURIComponent(projEnc);
+  const stage = document.getElementById('aiStage').value;
+  if (!confirm('AI 只能起草产物，不能替代引用核验/原创性检查/统计审计等。是否仍要自动勾选全部检查点并强制推进？')) return;
+  // 1. AI 生成缺失产物
+  const gen = await api('/api/ai/generate', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ project, stage }) });
+  if (gen.error) { showPre('aiGenOut', '错误: ' + gen.error, 'err'); return; }
+  // 2. 获取最新状态并勾选全部检查点
+  const st = await api('/api/state?proj=' + encodeURIComponent(project));
+  if (!st || st.error) { showPre('aiGenOut', '错误: 无法读取项目状态', 'err'); return; }
+  const items = (st.stages[stage] || {}).items || [];
+  const checked = new Set((st.stages[stage] || {}).checked || []);
+  const checkResults = [];
+  for (let i = 1; i <= items.length; i++) {
+    if (!checked.has(i)) {
+      const r = await api('/api/cmd', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ action:'check', stage, n: i, dir: project }) });
+      checkResults.push(r.output || r.error || '');
+    }
+  }
+  // 3. 推进到下一阶段（强制，因为 AI 已生成产物）
+  let stageOut = '';
+  const idx = STAGES.indexOf(stage);
+  if (idx >= 0 && idx < STAGES.length - 1) {
+    const adv = await api('/api/cmd', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ action:'stage', stage: STAGES[idx+1], dir: project, force: true }) });
+    stageOut = adv.output || adv.error || '';
+  }
+  const lines = [];
+  if (gen.files && gen.files.length) lines.push('已生成: ' + gen.files.map(f => f.file).join(', '));
+  else if (gen.message) lines.push(gen.message);
+  lines.push('已勾选检查点: ' + checkResults.length + ' 项');
+  if (stageOut) lines.push(stageOut.trim().split('\n')[0]);
+  showPre('aiGenOut', lines.join('\n'), 'ok');
+  await refreshDetail();
+}
+
+// 初始化
+loadProjects();
+selectFromUrl();
+</script>
+
+<script>
+(async function(){
+  const out = [];
+  const log = (name, ok, detail) => out.push({name, ok, detail: detail || ''});
+  // 1. 先等页面初始化
+  await new Promise(r => setTimeout(r, 2500));
+  // 2. 选第一个项目
+  try {
+    const d = await api('/api/projects');
+    if (d && d.length) {
+      await selectProject(d[0].path);
+      log('selectProject', true);
+      await new Promise(r => setTimeout(r, 1500));
+    } else log('selectProject', false, '无项目');
+  } catch(e) { log('selectProject', false, e.message); }
+  // 3. 逐个调用关键按钮函数
+  const tests = [
+    ['runQuality', () => runQuality()],
+    ['doCmd next', () => doCmd('next')],
+    ['doCmd doctor', () => doCmd('doctor')],
+    ['doCheck 1', () => doCheck(1)],
+    ['loadIntake', () => loadIntake()],
+  ];
+  for (const [name, fn] of tests) {
+    try {
+      await fn();
+      log(name, true);
+    } catch(e) { log(name, false, e.message); }
+    await new Promise(r => setTimeout(r, 800));
+  }
+  // 写结果
+  const box = document.createElement('pre');
+  box.id = 'autoTestResult';
+  box.textContent = JSON.stringify(out, null, 2);
+  document.body.appendChild(box);
+  // 也捕获未处理的 promise rejection
+  window.addEventListener('unhandledrejection', ev => {
+    const b2 = document.createElement('pre');
+    b2.id = 'autoUnhandled';
+    b2.textContent = 'UNHANDLED: ' + (ev.reason && ev.reason.message || ev.reason);
+    document.body.appendChild(b2);
+  });
+})();
+</script>
+</body>
+</html>

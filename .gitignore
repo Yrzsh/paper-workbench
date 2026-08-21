@@ -1,0 +1,73 @@
+# === 构建产物 ===
+build/
+dist/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.spec.bak
+*.egg-info/
+.eggs/
+
+# === 打包/发布 ===
+*.exe
+!build_exe.py
+!PaperWorkbench.spec
+
+# === 备份/临时文件 ===
+*.bak
+*.bak-*
+*.bak-*
+*.bak2-*
+*.bak_*
+*.tmp
+*.tmp-*
+*_bak_*
+
+# === 本地状态/会话文件 ===
+.dsh_workbench_session
+.last-project
+.write_test
+*.log
+server.log
+*.local.log
+
+# === 真实用户配置（保留 example 模板）===
+app_config.json
+!app_config.example.json
+
+# === 个人真实研究项目（保护用户隐私）===
+Aspergillus-niger-as-an-industrial-cell-/
+
+# === 内部审计/规划文档（保留在本地，不进 git）===
+docs/internal/
+
+# === IDE / 编辑器 ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# === 虚拟环境 ===
+.venv/
+venv/
+env/
+
+# === 测试/覆盖率 ===
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# === MCP / Trae 工作区临时文件 ===
+_t*.py
+_t*.ps1
+_verify*.py
+_patch_*.py
+_fix_*.py
+_test_*.py
+_audit_*.py
+_audit_*.ps1
