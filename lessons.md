@@ -108,3 +108,10 @@
 - Web 集成：`/api/gen/status`（段级状态+表格/摘要/契约）与 `/api/gen/action`（8 个动作统一入口）；项目详情页新增「分批生成」卡片（段级进度徽章 + 动作按钮）。
 - 补丁教训：幂等判断不能用"文件中是否出现函数名"——新注入的 JS 块自身含该函数名，导致 refreshDetail 挂载步骤被误跳过；幂等判断必须锚定到"被修改位置的上下文"。
 - 委托测试用小 timeout（20s）即可验证受理；真实编排建议 ≥1800s。
+
+### 补充（同日）：Origin MCP 接入
+- 本机为 Origin 2019b（非官方 originpro 要求的 2021+），故不用 originpro，直接 COM+LabTalk 封装 `figure_origin.py`。
+- 实测可靠的 LabTalk：`newbook` / `wcol(n)[i]=v` 逐格写数 / `wcol(n)[L]$="轴标题"`（列 Long Name 自动作轴标题）/ `plotxy iy:=(col(1),col(2)) plot:=201/202` / `expgraph type:=png filename:=... path:=...`。
+- 坑1：`layer.x.title.text=` 返回 True 但不生效；`legend hide` 会被渲染成 "hide" 文本污染图——轴标题改用列 Long Name，图例保留默认。
+- 坑2：Origin 2019b 的 `Dispatch` 每次拉新实例、`GetActiveObject` 复用不可靠 → 用**模块级单例**保证进程内最多一个实例。
+- MCP 服务 `origin-figure`（origin_mcp_server.py，FastMCP stdio），工具 origin_status/origin_plot_xy/origin_plot_spec，已注册到 mcp.json。

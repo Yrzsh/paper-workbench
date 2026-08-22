@@ -29,3 +29,13 @@
 - [ ] 从 `scientific-writing/figures_tables.md` 摘取表格/图生成规范进 `quality_rules.md`（防表格源损坏类事故）
 - [ ] 从 `scientific-writing/editor-first-impression.md` 摘取要点，用于预批提案/cover letter 模板优化
 - [x] 分批生成一/二/三期全部落地（2026-08-22）：一期契约+分段+门禁；二期程序化表格+摘要后置；三期 paper-staged-gen 技能已部署（~/.dsh/skills/）+ DSH Agent 委托编排（generate delegate）+ Web 段级进度面板（/api/gen/*）。draft 阶段长文写作默认走本管线
+
+
+## 绘图后端路由（Origin / nature-figure）
+
+- **数据图（XY/散点/折线）需 Origin 风格/出版级** → 走 `figure_origin.py`（COM 驱动 Origin），
+  已暴露为 MCP 服务 `origin-figure`（工具 origin_status / origin_plot_xy / origin_plot_spec）。
+  Origin 2019b 兼容；进程内单实例，不堆积。
+- **通用科研绘图（matplotlib/seaborn/ggplot2）** → 走 `nature-figure` 技能（Python 后端已实测出图）。
+- **示意图/机制图/图形摘要** → `nature-figure` 的 OpenRouter GPT Image 2 路由。
+- 路由优先级：明确要 Origin → figure_origin；否则 nature-figure。
