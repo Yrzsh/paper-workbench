@@ -40,3 +40,9 @@
 - **通用科研绘图（matplotlib/seaborn/ggplot2）** → 走 `nature-figure` 技能（Python 后端已实测出图）。
 - **示意图/机制图/图形摘要** → `nature-figure` 的 OpenRouter GPT Image 2 路由。
 - 路由优先级：明确要 Origin → figure_origin；否则 nature-figure。
+
+### 绘图路由细化（2026-08-22 补充）
+- **数据图（柱/线/散点）** → matplotlib + `figure_styles.py`（默认 ggsci NPG 配色，色盲友好）
+- **示意图/流程图/路线图** → **PPT 绘图路由** `figure_pptx.py`（python-pptx 绘制 → PowerPoint COM 导出 300dpi+ PNG；源 PPTX 存档可二次编辑）。开源依据：python-pptx（MIT，PyPI）+ 本机 PowerPoint。
+- **要 Origin 风格的数据图** → `figure_origin.py`（Origin COM）
+- 配色禁用默认 matplotlib 蓝/橙；统一走 figure_styles 色板。

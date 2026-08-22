@@ -17,6 +17,8 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 - staged_gen.py — 分批生成管线(契约先行+分段生成+段间门禁; 设计见《分批生成方案》)
 - Web「分批生成」面板 — 项目详情页段级进度/动作按钮(/api/gen/status, /api/gen/action)
 - figure_origin.py — Origin COM 绘图桥（COM+LabTalk 驱动 Origin 2019b 出图）+ origin_mcp_server.py（MCP 服务 origin-figure）
+- figure_pptx.py — PPT 绘图路由（python-pptx 程序化绘制示意图/流程图 → PowerPoint COM 导出高清 PNG；源 PPTX 可二次编辑）
+- figure_styles.py — 统一科研配色（ggsci NPG/AAAS、Okabe-Ito、Paul Tol）与 matplotlib 出版级预设
 - templates/ — 6 阶段产物模板(12 个)
 - checklists/ — 6 阶段检查清单(review 阶段含审查流水线 8 步)
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
