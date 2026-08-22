@@ -3649,14 +3649,20 @@ def reference_completeness_check(ref_entries, md_text=None):
     core_fields = ("author", "year", "title")
     form_fields = ("volume", "number", "pages", "doi")
     missing = {f: [] for f in core_fields + form_fields}
+    # 书籍形态条目（@book/inbook/proceedings）天然无卷期页（2026-08-22）：
+    # 只查 author/year/title/doi，不查 volume/number/pages（应为 publisher）
+    _BOOK_TYPES = {"book", "inbook", "proceedings", "incollection", "monograph"}
     for i, e in enumerate(ref_entries):
         k = _key(e, i)
+        is_book = str(e.get("type") or "").lower() in _BOOK_TYPES
         if not str(e.get("author") or e.get("authors") or "").strip():
             missing["author"].append(k)
         if not str(e.get("year") or "").strip():
             missing["year"].append(k)
         if not str(e.get("title") or "").strip():
             missing["title"].append(k)
+        if is_book:
+            continue
         if not str(e.get("volume") or "").strip():
             missing["volume"].append(k)
         if not str(e.get("number") or e.get("issue") or "").strip():

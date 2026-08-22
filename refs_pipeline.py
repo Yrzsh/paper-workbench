@@ -39,7 +39,8 @@ ZOTERO_STYLES = "https://www.zotero.org/styles/"
 GITHUB_API_CONTENTS = "https://api.github.com/repos/citation-style-language/styles/contents/"
 CROSSREF_API = "https://api.crossref.org"
 USER_AGENT = "paper-workbench/1.1 (refs_pipeline; mailto:research@example.com)"
-REQUEST_GAP = 0.4  # CrossRef polite pool 限速
+REQUEST_GAP = 1.0  # CrossRef 限速 1 请求/秒（规范要求）
+RETRY_TIMES = 3    # 429/5xx/超时指数退避重试
 
 _last_request = 0.0
 
@@ -71,12 +72,18 @@ def parse_entries(bib_text: str) -> list[dict]:
     return entries
 
 
+def _norm_title(s: str) -> str:
+    """标题归一化：去 HTML/CSL 标记（<i>/<scp> 等，替换为空格防词汇黏连）、去非字母数字。"""
+    s = re.sub(r"<[^>]+>", " ", s or "")
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
 def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
 
 
 def title_similarity(a: str, b: str) -> float:
-    na, nb = _norm(a), _norm(b)
+    na, nb = _norm_title(a), _norm_title(b)
     if not na or not nb:
         return 0.0
     if na == nb:
@@ -91,38 +98,84 @@ def title_similarity(a: str, b: str) -> float:
 
 
 def _cr_get(path: str, params: dict | None = None, timeout: int = 25) -> dict | None:
-    _throttle()
     url = f"{CROSSREF_API}{path}"
     if params:
         from urllib.parse import urlencode
         url += "?" + urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode("utf-8", errors="replace"))
-    except Exception:
-        return None
+    for attempt in range(RETRY_TIMES):
+        _throttle()
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as ex:
+            if ex.code in (429, 500, 502, 503, 504) and attempt < RETRY_TIMES - 1:
+                time.sleep(2 ** attempt * 2)
+                continue
+            return None
+        except Exception:
+            if attempt < RETRY_TIMES - 1:
+                time.sleep(2 ** attempt * 2)
+                continue
+            return None
+    return None
+
+
+_HB_CLIENT = "_uninit"
+
+
+def _hb():
+    """habanero（CrossRef 官方客户端）延迟初始化；不可用返回 None（回退直连 REST）。"""
+    global _HB_CLIENT
+    if _HB_CLIENT == "_uninit":
+        try:
+            from habanero import Crossref
+            _HB_CLIENT = Crossref(mailto="research@example.com", ua_string=USER_AGENT)
+        except Exception:
+            _HB_CLIENT = None
+    return _HB_CLIENT
 
 
 def verify_doi(doi: str) -> dict | None:
-    """DOI → CrossRef 元数据（不存在返回 None）。"""
+    """DOI → CrossRef 元数据（不存在返回 None）。habanero 优先，直连回退，均带重试。"""
+    hb = _hb()
+    if hb is not None:
+        for attempt in range(RETRY_TIMES):
+            _throttle()
+            try:
+                data = hb.works(ids=doi)
+                if data and data.get("status") == "ok":
+                    return _msg_to_meta(data.get("message", {}))
+                return None  # 明确的 404：条目不存在，无需重试/回退
+            except Exception:
+                if attempt < RETRY_TIMES - 1:
+                    time.sleep(2 ** attempt * 2)
+                    continue
+                break  # 重试耗尽 → 回退直连（部分代理环境下 habanero 行为不一致）
     data = _cr_get(f"/works/{urllib.request.quote(doi, safe='()')}")
     if not data or data.get("status") != "ok":
         return None
-    msg = data.get("message", {})
-    return _msg_to_meta(msg)
+    return _msg_to_meta(data.get("message", {}))
 
 
 def search_by_title(title: str, first_author: str = "", year: str = "") -> list[dict]:
-    """按标题反查 CrossRef，返回候选元数据列表（按相关度排序）。"""
-    q = title
-    if first_author:
-        q = f"{title} {first_author}"
-    data = _cr_get("/works", {"query.bibliographic": q, "rows": "8"})
-    if not data or data.get("status") != "ok":
-        return []
+    """按标题反查 CrossRef，返回候选元数据列表（按相关度排序）。habanero 优先。"""
+    q = title if not first_author else f"{title} {first_author}"
+    items = None
+    hb = _hb()
+    if hb is not None:
+        _throttle()
+        try:
+            data = hb.works(query_bibliographic=q, rows=8)
+            if data and data.get("status") == "ok":
+                items = data.get("message", {}).get("items", [])
+        except Exception:
+            items = None
+    if items is None:
+        data = _cr_get("/works", {"query.bibliographic": q, "rows": "8"})
+        items = data.get("message", {}).get("items", []) if data and data.get("status") == "ok" else []
     out = []
-    for msg in data.get("message", {}).get("items", []):
+    for msg in items:
         meta = _msg_to_meta(msg)
         meta["score"] = title_similarity(title, meta.get("title", ""))
         if year and meta.get("year"):
@@ -193,9 +246,19 @@ def build_fix_plan(entries: list[dict], max_lookups: int = 60) -> list[dict]:
             if meta:
                 title_ok = title_similarity(e.get("title", ""), meta["title"]) >= 0.80
                 year_ok = (not e.get("year")) or (str(e["year"]).strip() == str(meta.get("year") or "").strip())
-                if title_ok and year_ok and not probs:
-                    plan.append({"key": key, "action": "verified", "changes": {}, "reason": "DOI 核验通过"})
-                    continue
+                if title_ok and year_ok:
+                    # DOI 核验通过：仅补全缺失的形态字段（卷/期/页），已有字段不动
+                    fills = _fill_missing(e, meta)
+                    if "missing_year" in probs and meta.get("year"):
+                        fills["year"] = ("", str(meta["year"]))
+                    if fills:
+                        plan.append({"key": key, "action": "auto_fix", "changes": fills,
+                                     "reason": "DOI 核验通过，补全缺失字段",
+                                     "confidence": "high"})
+                        continue
+                    if not probs:
+                        plan.append({"key": key, "action": "verified", "changes": {}, "reason": "DOI 核验通过"})
+                        continue
                 # DOI 指向真实文献但本地字段有误 → 以 CrossRef 为准修正
                 if title_ok and lookups < max_lookups:
                     changes = _diff_fields(e, meta)
@@ -229,6 +292,7 @@ def build_fix_plan(entries: list[dict], max_lookups: int = 60) -> list[dict]:
                          "reason": "CrossRef 标题反查无高置信匹配（可能为书籍/灰色文献）",
                          "candidates": [c["title"][:80] for c in cands[:2]]})
             continue
+        best["doi"] = _clean_doi(best.get("doi", ""))
         changes = _diff_fields(e, best)
         # 书籍条目类型修正
         if e.get("type") == "article" and best.get("type") in ("book", "monograph", "book-section"):
@@ -241,6 +305,21 @@ def build_fix_plan(entries: list[dict], max_lookups: int = 60) -> list[dict]:
                      "reason": f"标题反查命中（相似度 {best['score']:.2f}）",
                      "confidence": conf, "crossref": best})
     return plan
+
+
+def _fill_missing(e: dict, meta: dict) -> dict:
+    """仅补全本地缺失的形态字段（卷/期/页），不动已有字段。"""
+    fills = {}
+    for local, src in (("volume", "volume"), ("number", "number"), ("pages", "pages")):
+        new = str(meta.get(src) or "").strip()
+        if new and not str(e.get(local) or "").strip():
+            fills[local] = ("", new)
+    return fills
+
+
+def _clean_doi(doi: str) -> str:
+    """去除 ACS 补充材料后缀（.s001/.s002…）：反查可能命中 supporting info 条目。"""
+    return re.sub(r"\.s\d{3}$", "", doi or "", flags=re.I)
 
 
 def _diff_fields(e: dict, meta: dict) -> dict:
@@ -449,6 +528,12 @@ def render_report(plan: list[dict], applied: list[str], refs_path: str) -> str:
 
 def cmd_fix(args):
     text = Path(args.file).read_text(encoding="utf-8")
+    # 预清理：ACS 补充材料 DOI 后缀（.s001…）不应作为正式引用 DOI（2026-08-22）
+    n_sfx = len(re.findall(r"doi = \{[^}]*\.s\d{3}\}", text, re.I))
+    if n_sfx:
+        text = re.sub(r"(doi = \{[^}]*)\.s\d{3}(\})", r"\1\2", text, flags=re.I)
+        Path(args.file).write_text(text, encoding="utf-8")
+        print(f"预清理：去除 {n_sfx} 个 .s00x 补充材料 DOI 后缀")
     bib = extract_bibtex(text)
     entries = parse_entries(bib)
     print(f"解析到 {len(entries)} 条，开始全量核验与标题反查（限速 {REQUEST_GAP}s）...")
