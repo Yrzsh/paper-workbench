@@ -1232,6 +1232,10 @@ def cmd_generate(args):
             return
         for i in r.get("issues", []):
             print(f"  [{i['severity']}] {i['type']}: {i['msg']}")
+    elif act == "delegate":
+        r = sg.gen_delegate(proj, timeout=args.timeout)
+        if r.get("ok") and r.get("text"):
+            print(r["text"])
     else:
         print(f"✗ 未知动作: {act}")
         sys.exit(1)
@@ -1305,7 +1309,7 @@ def main():
     p.set_defaults(fn=cmd_refs_fix)
 
     p = sub.add_parser("generate", help="分批生成管线(契约先行/分段生成/门禁/拼装)")
-    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble", "tables", "abstract"])
+    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble", "tables", "abstract", "delegate"])
     p.add_argument("--sid", default=None, help="section 动作的段号(如 S1)")
     p.add_argument("--ai", action="store_true", help="contract: 委托 AI 起草")
     p.add_argument("--dry-run", action="store_true", help="section: 只输出 prompt 不调模型")
@@ -1317,6 +1321,7 @@ def main():
     p.add_argument("--extract", action="store_true", help="tables: 从现有稿件提取管道表 → draft/tables/*.json")
     p.add_argument("--src", default=None, help="tables --extract: 源 Markdown(默认 manuscript/main.md)")
     p.add_argument("--max-words", type=int, default=250, help="abstract: 摘要词数上限")
+    p.add_argument("--timeout", type=int, default=1800, help="delegate: Agent 超时秒数")
     p.add_argument("--dir", default=None, help="指定项目目录(默认自动发现)")
     p.set_defaults(fn=cmd_generate)
 

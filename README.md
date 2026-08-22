@@ -15,6 +15,7 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 ## 组成
 - wb.py — 状态机引擎(纯 Python 标准库,零依赖)
 - staged_gen.py — 分批生成管线(契约先行+分段生成+段间门禁; 设计见《分批生成方案》)
+- Web「分批生成」面板 — 项目详情页段级进度/动作按钮(/api/gen/status, /api/gen/action)
 - templates/ — 6 阶段产物模板(12 个)
 - checklists/ — 6 阶段检查清单(review 阶段含审查流水线 8 步)
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
@@ -68,6 +69,7 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
     python wb.py generate tables --extract [--src 文件]  # 从现有稿件提取管道表 → JSON(迁移)
     python wb.py generate tables --gen --tid "Table 1"   # 委托 AI 按契约产行数据 JSON
     python wb.py generate abstract [--dry-run]  # S6: 摘要后置生成(基于各段摘要)+论断对齐校验
+    python wb.py generate delegate        # 三期: 委托 DSH Agent 按 paper-staged-gen 技能编排全流程
 
 任意目录运行需 --dir <项目路径>;未指定时自动发现 ~/.dsh/papers 下的唯一项目。
 

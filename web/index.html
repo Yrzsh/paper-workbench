@@ -593,6 +593,11 @@ body.dark .modal-mask{background:rgba(0,0,0,.6)}
             <pre id="cmdOut" class="hidden"></pre>
           </div>
 
+          <div class="card" id="genCard">
+            <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>分批生成 <span class="hint">契约先行 / 段级门禁 / 表格程序化 / 摘要后置</span></h2>
+            <div id="genBox"><div class="empty">选择项目后显示</div></div>
+          </div>
+
           <div class="card" id="pipeCard">
             <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>流水线进度 <span class="hint">六阶段时间线 · 停留本页时每 3 秒自动刷新</span></h2>
             <div id="pipeTimeline"><div class="empty">选择项目后显示</div></div>
@@ -1651,6 +1656,7 @@ async function refreshDetail() {
   const cached = projects.find(p => p.path === current.path);
   if (cached && (cached.quality || cached.topIssues)) renderQualitySummary(cached);
   await renderCheckpoints();
+  renderGenPanel();
   await renderFiles();
   await loadIntake();
   loadQualityHistory();  // 质量历史趋势与 QC 明细(端点缺失时优雅降级)
@@ -1828,6 +1834,50 @@ async function doStage(force) {
 }
 
 async function doReviewBook() { await doCmd('review-book'); }
+/* 分批生成段级进度面板（三期） */
+async function renderGenPanel() {
+  const box = document.getElementById('genBox');
+  if (!box || !current || !current.path) return;
+  const d = await api('/api/gen/status?proj=' + encodeURIComponent(current.path));
+  if (!d || !d.ok) {
+    box.innerHTML = '<div class="empty">分批生成未初始化&ensp;<button class="ghost" onclick="genDo(\'init\')">初始化 draft/</button>&ensp;<button class="ghost" onclick="genDo(\'contract\')">生成契约</button></div>';
+    return;
+  }
+  const badge = s => s === 'done' ? '<span class="badge ok">完成</span>' : s === 'failed' ? '<span class="badge warn">失败</span>' : '<span class="badge">待生成</span>';
+  let html2 = '<div style="font-size:13px;color:var(--dim);margin-bottom:8px">契约：' +
+    (d.contract_exists ? (d.locked ? '<span class="badge ok">已锁定</span>' : '<span class="badge warn">未锁定（正文生成会被拒绝）</span>') : '<span class="badge warn">未生成</span>') +
+    '&ensp;·&ensp;表格 JSON：' + ((d.tables || []).length) + ' 张&ensp;·&ensp;摘要：' + (d.abstract_done ? '已生成' : '未生成') + '</div>';
+  if (d.rows && d.rows.length) {
+    html2 += '<div style="display:flex;flex-direction:column;gap:4px">' + d.rows.map(r =>
+      '<div style="display:flex;align-items:center;gap:8px;font-size:13px">' +
+      '<span style="width:34px;color:var(--dim)">' + esc(r.sid) + '</span>' +
+      '<span style="flex:1">' + esc(r.title) + '</span>' + badge(r.status) +
+      (r.status !== 'done' && d.locked ? '<button class="ghost" style="font-size:12px" onclick="genDo(\'section\',\'' + esc(r.sid) + '\')">生成</button>' : '') +
+      '</div>').join('') + '</div>';
+  }
+  html2 += '<div class="row" style="margin-top:10px">' +
+    (!d.contract_exists ? '<button class="ghost" onclick="genDo(\'contract\')">生成契约</button>' : '') +
+    '<button class="ghost" onclick="genDo(\'tables\')">渲染表格</button>' +
+    '<button class="ghost" onclick="genDo(\'tables\',null,{extract:true})">提取存量表</button>' +
+    '<button class="ghost" onclick="genDo(\'abstract\')">摘要（后置）</button>' +
+    '<button class="ghost" onclick="genDo(\'assemble\')">拼装全文</button>' +
+    '<button class="ghost" onclick="genDo(\'delegate\')">委托 Agent</button>' +
+    '</div>';
+  box.innerHTML = html2;
+}
+async function genDo(action, sid, extra) {
+  if (!current || !current.path) return;
+  const names = { init:'初始化', contract:'生成契约', section:'生成段落 ' + sid, tables:'表格动作', abstract:'生成摘要', assemble:'拼装全文', delegate:'委托 Agent 编排' };
+  if (!confirm('执行「' + (names[action] || action) + '」？')) return;
+  toast('正在执行 ' + (names[action] || action) + '…');
+  const payload = Object.assign({ proj: current.path, action: action }, extra || {});
+  if (sid) payload.sid = sid;
+  const r = await api('/api/gen/action', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  if (r.error) toast(r.error, 'err');
+  else toast(r.msg || '完成', r.ok ? 'ok' : 'warn');
+  renderGenPanel();
+}
+
 async function doReviewAuto() { await doCmd('review-auto'); }
 
 function openDir() {

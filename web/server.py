@@ -639,6 +639,14 @@ class Handler(BaseHTTPRequestHandler):
             if data is None:
                 return self._send_json(404, {"error": "项目不存在"})
             return self._send_json(200, data)
+        if path == "/api/gen/status":
+            proj = qs.get("proj", [""])[0]
+            try:
+                sys.path.insert(0, str(_engine_root()))
+                import staged_gen as sg
+                return self._send_json(200, sg.gen_status_detail(proj))
+            except Exception as e:
+                return self._send_json(400, {"error": str(e)})
         if path == "/api/file":
             proj = qs.get("proj", [""])[0]
             rel = qs.get("rel", [""])[0]
@@ -1343,6 +1351,49 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(400, {"error": f"保存失败: {e}"})
             return self._send_json(200, {"ok": True, "rel": rel, "size": len(raw)})
+        if url.path == "/api/gen/action":
+            proj = (body.get("proj") or "").strip()
+            action = (body.get("action") or "").strip()
+            if not proj or not action:
+                return self._send_json(400, {"error": "proj/action 不能为空"})
+            try:
+                sys.path.insert(0, str(_engine_root()))
+                import staged_gen as sg
+                if action == "init":
+                    r = sg.gen_init(proj, force=bool(body.get("force")))
+                elif action == "contract":
+                    st = None
+                    try:
+                        stf = Path(proj) / "state.json"
+                        if stf.exists():
+                            st = json.loads(stf.read_text(encoding="utf-8"))
+                    except Exception:
+                        st = None
+                    r = sg.gen_contract(proj, use_ai=bool(body.get("ai")), project_state=st)
+                elif action == "section":
+                    if not body.get("sid"):
+                        return self._send_json(400, {"error": "section 需要 sid"})
+                    r = sg.gen_section(proj, str(body["sid"]), dry_run=bool(body.get("dry_run")),
+                                       accept=bool(body.get("accept")), retry=int(body.get("retry", 1)))
+                    r.pop("prompt", None)
+                elif action == "tables":
+                    if body.get("extract"):
+                        r = sg.tables_extract(proj, md_path=body.get("src"))
+                    else:
+                        r = sg.gen_tables(proj, tid=body.get("tid"), gen=bool(body.get("gen")))
+                elif action == "abstract":
+                    r = sg.gen_abstract(proj, dry_run=bool(body.get("dry_run")),
+                                        retry=int(body.get("retry", 1)), max_words=int(body.get("max_words", 250)))
+                    r.pop("prompt", None)
+                elif action == "assemble":
+                    r = sg.gen_assemble(proj)
+                elif action == "delegate":
+                    r = sg.gen_delegate(proj, timeout=int(body.get("timeout", 1800)))
+                else:
+                    return self._send_json(400, {"error": f"不支持的 action: {action}"})
+                return self._send_json(200, r)
+            except Exception as e:
+                return self._send_json(400, {"error": str(e)})
         if url.path == "/api/agent/delegate":
             instruction = (body.get("instruction") or "").strip()
             if not instruction:

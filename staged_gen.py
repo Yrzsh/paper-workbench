@@ -777,3 +777,80 @@ def gen_abstract(proj, dry_run=False, retry=1, max_words=250):
     return {"ok": accepted,
             "msg": ("摘要已生成 → draft/abstract.md（assemble 时自动前置）" if accepted else "未通过对齐校验"),
             "issues": issues}
+
+
+# ─────────────────────────── 三期：DSH Agent 委托编排 ───────────────────────────
+
+def gen_status_detail(proj):
+    """段级状态 + 表格/摘要/契约扩展信息（供 CLI/Web/委托共用）。"""
+    base = gen_status(proj)
+    if not base.get("ok"):
+        return base
+    ps = _paths(proj)
+    base["contract_exists"] = ps["contract"].exists()
+    base["tables"] = sorted(f.stem for f in (ps["draft"] / "tables").glob("*.json")) if (ps["draft"] / "tables").exists() else []
+    base["abstract_done"] = (ps["draft"] / "abstract.md").exists()
+    base["sections_files"] = sorted(f.name for f in ps["sections"].glob("*.md")) if ps["sections"].exists() else []
+    return base
+
+
+def gen_delegate(proj, timeout=1800):
+    """把 S0→S8 编排委托给 DSH Agent（paper-staged-gen 技能）。
+
+    工作台只负责组装"当前进度 + 下一步指令"，写作执行交给 Agent；
+    Agent 离线时返回提示（回退：用户手动跑 generate 各动作）。
+    """
+    st = gen_status_detail(proj)
+    if not st.get("ok"):
+        return st
+    proj = Path(proj)
+    engine = ENGINE / "wb.py"
+    done = [r["sid"] for r in st["rows"] if r["status"] == "done"]
+    pending = [r["sid"] for r in st["rows"] if r["status"] != "done"]
+    lines = [
+        "请使用 paper-staged-gen 技能，为下面的论文项目执行/续跑分批生成管线。严格遵守技能纪律：契约未锁定不得写正文；引文只用分配池内编号；表格只产数据走程序化渲染；摘要后置。",
+        "",
+        f"项目目录: {proj}",
+        f'引擎命令: python "{engine}" generate <action> --dir "{proj}" ...',
+        "",
+        "## 当前进度",
+        f"- 契约: {'存在' if st['contract_exists'] else '不存在'}；锁定: {'是' if st['locked'] else '否'}",
+        f"- 段落: 已完成 {done or '无'}；待完成 {pending or '无'}",
+        f"- 表格 JSON: {st['tables'] or '无'}；摘要产物: {'有' if st['abstract_done'] else '无'}",
+        "",
+        "## 下一步编排（按此顺序）",
+    ]
+    if not st["contract_exists"]:
+        lines.append("1. 运行 generate contract（可加 --ai 起草），然后**停下**请用户补全并锁定契约（不得替用户锁定）。")
+    elif not st["locked"]:
+        lines.append("1. 契约未锁定——**停下**，提示用户补全 draft/contract.md 并把状态改为「已锁定」。")
+    else:
+        n = 1
+        for sid in pending:
+            lines.append(f"{n}. generate section --sid {sid}（失败重试 1 次后仍失败则停下报告）")
+            n += 1
+        if not st["tables"]:
+            lines.append(f"{n}. generate tables --extract（迁移存量表格）；如无存量，按契约用 tables --gen 逐表产数据")
+            n += 1
+        if not st["abstract_done"]:
+            lines.append(f"{n}. generate abstract（对齐校验失败则修正后重试）")
+            n += 1
+        lines.append(f'{n}. generate assemble，然后跑 python "{ENGINE / "toolbox.py"}" quality-check "{proj}" 全量门禁')
+    lines += ["", "每一步执行后复查 generate status；全部完成后向用户汇报段级结果与门禁分数。"]
+    instruction = "\n".join(lines)
+
+    sys.path.insert(0, str(ENGINE))
+    try:
+        import dsh_bridge
+    except Exception as e:
+        return {"ok": False, "msg": f"dsh_bridge 不可用: {e}（可手动逐步运行 generate 动作）"}
+    if not dsh_bridge.is_available():
+        return {"ok": False, "msg": "DSH Agent 离线（端口 3080 无响应）——回退：手动执行 generate 各动作"}
+    try:
+        result = dsh_bridge.delegate_task(instruction, cwd=str(proj), preset="evolution", timeout=timeout)
+    except Exception as e:
+        return {"ok": False, "msg": f"委托失败: {e}"}
+    text = str((result or {}).get("text", "")).strip()
+    append_log(proj, f"gen-delegate: 已委托 DSH Agent（timeout={timeout}s）")
+    return {"ok": True, "msg": "已委托 DSH Agent 执行分批生成编排",
+            "text": text[:3000] if text else "（Agent 未返回文本，请用 generate status 查看进度）"}
