@@ -25,6 +25,7 @@ import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
+import difflib
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -393,7 +394,8 @@ def verify_bibtex(text):
             out.append({**e, "status": "not_found", "note": f"DOI 未解析: {meta['error']}"})
             continue
         title_ok = _fuzzy_equal(e.get("title", ""), meta.get("title", ""))
-        year_ok = str(e.get("year", "")).strip() == str(meta.get("year", "")).strip() if e.get("year") else True
+        # CrossRef 未返回年份（含瞬时故障）时不按不匹配处理
+        year_ok = (not e.get("year")) or (not meta.get("year")) or (str(e["year"]).strip() == str(meta["year"]).strip())
         out.append({
             **e,
             "status": "verified" if title_ok and year_ok else "mismatch",
@@ -405,9 +407,27 @@ def verify_bibtex(text):
 
 
 def _fuzzy_equal(a, b):
-    a = "".join(a.lower().split())
-    b = "".join(b.lower().split())
-    return a == b or (len(a) > 10 and (a in b or b in a))
+    """标题/题名近似比较（2026-08-22 强化）。
+
+    容忍：大小写、HTML 标签（<i>/<scp>）、非 ASCII 字符（中文括注、en-dash、
+    声调符号）、标点与空白差异；仍不足时用词集合 Jaccard 相似度兜底。
+    """
+    def _norm(s):
+        s = re.sub(r"<[^>]+>", " ", s or "")
+        s = "".join(ch for ch in s.lower() if ord(ch) < 128)
+        s = re.sub(r"[^a-z0-9]+", " ", s)
+        return " ".join(s.split())
+    na, nb = _norm(a), _norm(b)
+    if not na or not nb:
+        return False
+    if na == nb or (len(na) > 10 and (na in nb or nb in na)):
+        return True
+    ta, tb = set(na.split()), set(nb.split())
+    if not ta or not tb:
+        return False
+    jaccard = len(ta & tb) / len(ta | tb)
+    seq = difflib.SequenceMatcher(None, na, nb).ratio()
+    return max(jaccard, seq) >= 0.80
 
 
 def _arxiv_api_verify(arxiv_id, timeout=25):

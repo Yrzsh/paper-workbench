@@ -281,6 +281,11 @@ def apply_plan(bib_text: str, plan: list[dict]) -> tuple[str, list[str]]:
         if p["action"] != "auto_fix" or not p["changes"]:
             continue
         key = p["key"]
+        # 类型变更（@ 前缀在块外，先在全文替换再定位块）
+        if "ENTRYTYPE" in p["changes"]:
+            old_t, new_t = p["changes"]["ENTRYTYPE"]
+            out = re.sub(r"@" + re.escape(old_t) + r"(\s*\{\s*" + re.escape(key) + r"\s*,)",
+                         "@" + new_t + r"\1", out, count=1, flags=re.I)
         block_re = re.compile(r"(@\w+)\s*\{\s*" + re.escape(key) + r"\s*,", re.I)
         m = block_re.search(out)
         if not m:
@@ -300,10 +305,6 @@ def apply_plan(bib_text: str, plan: list[dict]) -> tuple[str, list[str]]:
             j += 1
         block = out[i:j + 1]
         new_block = block
-        # 类型变更
-        if "ENTRYTYPE" in p["changes"]:
-            old_t, new_t = p["changes"]["ENTRYTYPE"]
-            new_block = re.sub(r"@" + re.escape(old_t), "@" + new_t, new_block, count=1, flags=re.I)
         for field, (old, new) in p["changes"].items():
             if field == "ENTRYTYPE":
                 continue
@@ -312,8 +313,9 @@ def apply_plan(bib_text: str, plan: list[dict]) -> tuple[str, list[str]]:
             if fm:
                 new_block = new_block[:fm.start(2)] + new + new_block[fm.end(2):]
             else:
-                # 字段不存在 → 追加（在最后一个 } 前）
-                new_block = new_block[:-1].rstrip() + f",\n  {field} = {{{new}}}\n}}"
+                # 字段不存在 → 追加（在最后一个 } 前，先去掉尾部多余逗号）
+                core = new_block[:-1].rstrip().rstrip(",")
+                new_block = core + f",\n  {field} = {{{new}}}\n}}"
         out = out[:i] + new_block + out[j + 1:]
         applied.append(f"[fix] {key}: {', '.join(p['changes'].keys())}")
     return out, applied
