@@ -70,3 +70,18 @@
 - **进度可视化选 3s 轮询而非 SSE/WebSocket**：标准库 http.server 做长连接（SSE/WebSocket）需自行管理连接生命周期与心跳，成本高于收益；轮询实现简单、断开自愈、3s 粒度对本场景够用。
 - **旧项目兼容**：旧项目 figures.md 无三列时，parse zip 机制天然兼容——缺省按自动判定处理，不强制迁移。
 - **imagegen 复用既有 imagegen_bridge.py**（配置节 `image`），不另建适配层，避免双份桥接逻辑漂移。
+
+
+## 2026-08-22（HS 项目 11 条 P1 清零 + 三条开源链路集成）
+- **严格标题比较是误报之源**：`_fuzzy_equal` 原来只做"去空白全等/包含"，大小写差异、CrossRef 标题里的 `<i>/<scp>` 标签、中文括注（冬蟲夏草）、en-dash、声调符号全部误判为标题不匹配——HS 项目 10 条引用 P1 的真实根因。强化后容忍：小写化 + 去 HTML + 去非 ASCII + Jaccard/序列相似度 ≥0.80 兜底；`year_ok` 对 CrossRef 瞬时未返回年份不再判不匹配。
+- **标题反查排序不保证稳定**：同一批条目预览轮命中、`--apply` 轮可能落空（CrossRef 检索排序波动）。纪律：apply 后必须全量复验兜底；落空条目带候选标题人工补。
+- **ACS 补充材料 DOI 陷阱**：标题反查可能命中 `10.1021/xxx.s001`（supporting info），落库前去掉 `.s001` 后缀并用主 DOI 复核标题。
+- **BibTeX 标题含逗号必须加花括号**：否则解析把标题截断、后半句污染 journal 字段（ref47 教训）。
+- **CrossRef 作者元数据两类脏数据**：中文姓名拉丁化带声调符号（Wāng/Wáng）、family/given 颠倒（"Jiaojiao, Zhang"）。自动应用后抽查作者字段，必要时手工规整。
+- **ENTRYTYPE 修复要在块定位前做**：`@type` 在条目块外，块内替换永远不生效；先全文替换 `@article{key` → `@book{key` 再定位。
+- **引用编号外置的替换陷阱**：`(grp). → \2\1\3` 交换会保留原空格位置产出 `word .(refs)`；正确做法按 `(\s)(grp)([.!?])` → `\2\1\3` 二次修正为 `word. (refs)`，并检查 ` \.` 残留。
+- **LanguageTool 对拉丁学名拼写误报严重**（658/866），语言检查只做信息性报告、不进门禁；真实语法问题靠规则白名单去噪后人工过一遍即可。
+- **CRIB 投稿流程硬知识**：未经主编预批直接拒稿——先发 ≤2 页提案到 eiccritreviewbiotech@gmail.com（主编 Jayakody/Stewart），获批后投 ScholarOne（mc.manuscriptcentral.com/BBTN）；推荐审稿人 ≥8 位只写 cover letter，系统只设 opposed reviewers 栏。
+- **S 表空洞引用是投稿硬伤**：正文引用 Supplementary Table S1-S8 但补充材料缺 S8（作者签名核对表）——已列入 submit/checklist.md 补建项。
+- **精简纪律有效**：一次性脚本归档 `scripts/_archive/`、新能力独立模块（refs_pipeline/lang_check/ai_screen）经 CLI 注册接入，smoke_test 26/26 通过。
+- **删除前必须独立验证备份**：清理 28 个 .bak 时打包动作在只读沙箱中失败、删除却照常执行，快照内容丢失（.bak 不受 git 追踪）。教训：备份/打包/删除不能放在同一条命令里，每步独立验证；凡不受版本管理追踪的文件，删除前必须确认副本真实存在。
