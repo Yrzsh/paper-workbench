@@ -14,6 +14,7 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 
 ## 组成
 - wb.py — 状态机引擎(纯 Python 标准库,零依赖)
+- staged_gen.py — 分批生成管线(契约先行+分段生成+段间门禁; 设计见《分批生成方案》)
 - templates/ — 6 阶段产物模板(12 个)
 - checklists/ — 6 阶段检查清单(review 阶段含审查流水线 8 步)
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
@@ -58,6 +59,11 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
     python wb.py review-book     # 生成审查任务工作簿(8 步)
     python wb.py review-auto     # 半自动执行可代码化的审查步骤(引用核验/统计审计/原创性/格式/结构/PaperSpine),产物写入 review/*.md 并汇总进 tasks.md
     python wb.py import 稿件.docx|.pdf   # 导入外部稿件 → manuscript/imported_*.md
+    python wb.py generate init            # 分批生成: 初始化 draft/ 结构
+    python wb.py generate contract [--ai] # 生成契约(范围/大纲/图表契约/引文分配/术语), 人工锁定
+    python wb.py generate section --sid S1 [--dry-run|--accept]  # 分段生成(段级门禁+重试)
+    python wb.py generate status          # 段级进度
+    python wb.py generate assemble        # 拼装已接受段落 → manuscript/main.md
 
 任意目录运行需 --dir <项目路径>;未指定时自动发现 ~/.dsh/papers 下的唯一项目。
 

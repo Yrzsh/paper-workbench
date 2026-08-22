@@ -1190,6 +1190,44 @@ def cmd_refs_fix(args):
     refs_pipeline.cmd_fix(args)
 
 
+def cmd_generate(args):
+    """分批生成管线：契约先行 + 分段生成 + 段间门禁（见 分批生成方案）。"""
+    proj = ensure_project(args)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import staged_gen as sg
+    st = load_state(proj)
+    act = args.action
+    if act == "init":
+        r = sg.gen_init(proj, force=args.force)
+    elif act == "contract":
+        r = sg.gen_contract(proj, use_ai=args.ai, project_state=st)
+    elif act == "section":
+        if not args.sid:
+            print("✗ section 需要 --sid（如 --sid S1）")
+            sys.exit(1)
+        r = sg.gen_section(proj, args.sid, dry_run=args.dry_run, accept=args.accept, retry=args.retry)
+        if r.get("prompt"):
+            print(r["prompt"])
+            return
+        for i in r.get("issues", []):
+            print(f"  [{i['severity']}] {i['type']}: {i['msg']}")
+    elif act == "status":
+        r = sg.gen_status(proj)
+        if r.get("ok"):
+            print(f"契约锁定: {'是' if r['locked'] else '否（段落生成会被拒绝）'}")
+            for row in r["rows"]:
+                print(f"  {row['sid']} [{row['status']}] {row['title'][:40]} (尝试 {row['attempts']}) {row['file']}")
+            return
+    elif act == "assemble":
+        r = sg.gen_assemble(proj)
+    else:
+        print(f"✗ 未知动作: {act}")
+        sys.exit(1)
+    print(("✔ " if r.get("ok") else "✗ ") + str(r.get("msg", "")))
+    if not r.get("ok"):
+        sys.exit(1)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="wb", description="Paper Workbench CLI — 论文写作审查全流程工作台")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1253,6 +1291,17 @@ def main():
     p.add_argument("--report", default=None, help="报告输出路径")
     p.add_argument("--max", type=int, default=60, help="标题反查上限")
     p.set_defaults(fn=cmd_refs_fix)
+
+    p = sub.add_parser("generate", help="分批生成管线(契约先行/分段生成/门禁/拼装)")
+    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble"])
+    p.add_argument("--sid", default=None, help="section 动作的段号(如 S1)")
+    p.add_argument("--ai", action="store_true", help="contract: 委托 AI 起草")
+    p.add_argument("--dry-run", action="store_true", help="section: 只输出 prompt 不调模型")
+    p.add_argument("--accept", action="store_true", help="section: 跳过门禁接受")
+    p.add_argument("--retry", type=int, default=1, help="门禁失败重试次数")
+    p.add_argument("--force", action="store_true", help="init: 重置")
+    p.add_argument("--dir", default=None, help="指定项目目录(默认自动发现)")
+    p.set_defaults(fn=cmd_generate)
 
     args = ap.parse_args()
     args.fn(args)
