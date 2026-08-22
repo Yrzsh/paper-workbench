@@ -599,6 +599,14 @@ def generate_artifact(project_path, stage, topic, journal, checklist, artifacts,
             pass
     if existing_text:
         context += "## 已有内容（供参考/续写）\n" + existing_text[:6000]
+    # 质量规则注入：把 quality_rules.md + chosen.md（load_quality_context）并入上下文，
+    # 让从 GitHub 下载、提炼进 quality_rules 的写作/审稿规则真正生效（2026-08-22）。
+    try:
+        _qctx = load_quality_context(project_path)
+        if _qctx:
+            context += "\n" + _qctx + "\n\n"
+    except Exception:
+        pass
     prompt = build_stage_prompt(topic, journal, stage, stage_label, checklist, artifacts, context, project_path=project_path)
 
     # 1) 尝试 DSH 委托
