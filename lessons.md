@@ -115,3 +115,12 @@
 - 坑1：`layer.x.title.text=` 返回 True 但不生效；`legend hide` 会被渲染成 "hide" 文本污染图——轴标题改用列 Long Name，图例保留默认。
 - 坑2：Origin 2019b 的 `Dispatch` 每次拉新实例、`GetActiveObject` 复用不可靠 → 用**模块级单例**保证进程内最多一个实例。
 - MCP 服务 `origin-figure`（origin_mcp_server.py，FastMCP stdio），工具 origin_status/origin_plot_xy/origin_plot_spec，已注册到 mcp.json。
+
+### 补充（同日）：8123 双绑定导致工作台"选不了项目"
+- 症状：DSH 内工作台项目列表显示但点击无反应；纯净浏览器正常。
+- 根因：两个 server.py 进程同时绑定 8123——Windows 上 HTTPServer 的 `allow_reuse_address=1`（SO_REUSEADDR）
+  允许第二个进程重复绑定同一端口不报错，新连接被随机分发到两个进程（请求劫持），页面交互异常。
+  抢占者是自启动孤儿进程（pythonw，父进程已退出），DSH CLI 拉起的正式服务反成"第二绑定者"。
+- 修复：清理孤儿进程保留 DSH 服务；`server.py` 启动前加 `_port_serving()` 探测，已有服务则友好退出。
+- 教训：**诊断"页面部分功能失灵"先查端口监听者数量**（`Get-NetTCPConnection -LocalPort <port> -State Listen`
+  应只有一个）；Windows 下 Python HTTP 服务重复启动不会报端口占用，必须自检。

@@ -1411,7 +1411,26 @@ class Handler(BaseHTTPRequestHandler):
         return self._send_json(404, {"error": "not found"})
 
 
+def _port_serving(port):
+    """探测端口是否已有服务在监听。
+    Windows 上 HTTPServer 的 SO_REUSEADDR 允许第二个进程重复绑定同一端口，
+    造成连接被随机分发到两个进程（请求劫持/页面交互异常）。
+    故启动前先探测：已有服务则不再重复启动。"""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        try:
+            s.connect(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
 if __name__ == "__main__":
+    if _port_serving(PORT):
+        print(f"端口 {PORT} 已有工作台服务在运行，本进程退以避免双实例。")
+        print(f"请直接使用: http://127.0.0.1:{PORT}")
+        raise SystemExit(0)
     print(f"Paper Workbench Web  http://127.0.0.1:{PORT}")
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     srv.serve_forever()
