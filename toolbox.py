@@ -1035,6 +1035,10 @@ def citation_check(md_text, bib_entries):
     cited = set()
     # 只扫正文, 排除 References 节及其后的图注/表注区块(含 600dpi 等文件名数字)
     body = re.split(r"\n\s*#{1,6}\s*(?:references|参考文献)\s*\n", md_text, maxsplit=1, flags=re.I)[0]
+    # 剥离 Markdown 图片/链接（2026-08-22）：文件名如 Figure_1_600dpi.jpg 的括号路径
+    # 会被引用组正则捕获并误判为引用编号（600 → 引用越界误报）
+    body = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", body)
+    body = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", body)
     # 支持 (1--3, 9, 10)、(42, 48--54, 84--87)、(21--24, 27--34, 70--72, 81, 87; Supplementary Table S4)
     # 等混合写法: 先抓括号内整段, 再提取编号 token(1-3 位数字或范围), 4 位数字视为年份跳过,
     # 排除 Table S4 / Figure 2 等字母后数字。
@@ -1222,6 +1226,9 @@ def narrative_check(md_text):
             issues.append({"severity": "P2", "type": "narrative_flow",
                            "msg": f"L{i}: 段落以「如前所述」类回顾开头——主题句后置，先给断言再衔接"})
     for i, para in enumerate(re.split(r"\n\s*\n", text)):
+        # 跳过管道表格块与代码块（2026-08-22）：表格整体算一段会误报超长
+        if para.lstrip().startswith(("|", "```")):
+            continue
         if len(para.split()) > 250:
             issues.append({"severity": "P2", "type": "narrative_flow",
                            "msg": f"第 {i + 1} 段超过 250 词——一段一事，考虑拆分"})
@@ -1877,9 +1884,12 @@ def quality_check(project_dir, record=False):
         if it.get("type") != "ok":
             issues.append({"severity": "P1", "type": "stats", "msg": it["msg"], "line": it.get("line")})
 
-    # 5. 图表自明(接受 Figure Legends / Figure Captions / 图注 任一写法)
-    if re.search(r"Figure \d", text) and not re.search(r"Figure Legends|Figure Captions|图注", text, re.I):
-        issues.append({"severity": "P2", "type": "figure_legend", "msg": "正文引用了 Figure 但缺少 Figure Legends/Captions 章节"})
+    # 5. 图表自明(接受 Figure Legends / Figure Captions / 图注 章节,
+    #    或内嵌图注写法 ![Figure 1. ...](...) —— 2026-08-22 扩展)
+    has_legend_section = re.search(r"Figure Legends|Figure Captions|图注", text, re.I)
+    has_inline_caption = re.search(r"!\[\s*Figure\s*\d+[.．]", text)
+    if re.search(r"Figure \d", text) and not (has_legend_section or has_inline_caption):
+        issues.append({"severity": "P2", "type": "figure_legend", "msg": "正文引用了 Figure 但缺少 Figure Legends/Captions 章节或内嵌图注"})
 
     # 5.1 图表规划数量(综述 3图2表即可;论文/毕业论文至少 5 图 3 表)
     min_figs, min_tabs = (3, 2) if ptype == "review" else (5, 3)
