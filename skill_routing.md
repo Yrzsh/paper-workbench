@@ -33,9 +33,10 @@
 
 ## 绘图后端路由（Origin / nature-figure）
 
-- **数据图（XY/散点/折线）需 Origin 风格/出版级** → 走 `figure_origin.py`（COM 驱动 Origin），
-  已暴露为 MCP 服务 `origin-figure`（工具 origin_status / origin_plot_xy / origin_plot_spec）。
-  Origin 2019b 兼容；进程内单实例，不堆积。
+- **数据图（XY/散点/折线）需 Origin 风格/出版级** → 走 `figure_origin.py`（COM 驱动 Origin 2019b，进程内单实例）。
+  **路由分两条**：
+  - **DSH 侧（论文生成时）** → 用 `figure-origin` 技能（`~/.dsh/skills/figure-origin/`），DSH agent 经 shell 调 `figure_origin.py`（DSH 不走 MCP）。
+  - **Qoder 侧（交互时）** → `origin-figure` MCP 服务（已注册 mcp.json，工具 origin_status / origin_plot_xy / origin_plot_spec）。
 - **通用科研绘图（matplotlib/seaborn/ggplot2）** → 走 `nature-figure` 技能（Python 后端已实测出图）。
 - **示意图/机制图/图形摘要** → `nature-figure` 的 OpenRouter GPT Image 2 路由。
 - 路由优先级：明确要 Origin → figure_origin；否则 nature-figure。
