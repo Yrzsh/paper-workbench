@@ -244,7 +244,7 @@ def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, 
         "## 写作约束（严格）",
         f"1. {lang_note}学术语调：使用 hedging 语言（may, suggest, appear to），禁止绝对化表述（proves, guarantees, always）。",
         "2. 禁止 AI 套话：in recent years / plays a crucial role / it is worth noting that / delve / landscape / a testament to。",
-        "3. 表格不得手写排版：如需表格，用标准管道表（| 列 | 列 |），表头用 **加粗**。",
+        "3. 表格严禁手写：表格由系统按契约 JSON 渲染插入，正文只需写对表格的一句话引导并以 Table N 指代（手写表格排版是模型高频错误点）。",
         "4. 图片位置用独立一行 ![Figure N. 图注](figures/文件名) 按契约插入，不得把图堆到文末。",
         "5. 引用编号置于句末标点外，格式 (1, 2, 4–6)。",
         "6. 每段一个主题句 + 支撑证据 + 衔接；段长 ≤250 词。",
@@ -434,6 +434,7 @@ def gen_assemble(proj):
         return {"ok": False, "msg": "缺少契约"}
     contract = parse_contract(cp.read_text(encoding="utf-8"))
     parts, missing = [], []
+    sid_of_part = []
     for s in contract.get("sections", []):
         info = (st.get("sections") or {}).get(s["sid"], {})
         if info.get("status") != "done":
@@ -442,8 +443,24 @@ def gen_assemble(proj):
         f = _paths(proj)["sections"] / info.get("file", "")
         if f.exists():
             parts.append(f.read_text(encoding="utf-8").strip())
+            sid_of_part.append(s["sid"])
     if missing:
         return {"ok": False, "msg": f"尚有段落未完成: {missing}（全部接受后才拼装）"}
+    # S7: 按契约把已渲染表格插入对应段末尾（二期）
+    frags = tables_render(proj, quiet=True)
+    insert_map = _contract_insert_map(contract)
+    stray = []
+    for frag in frags:
+        sid = insert_map.get(frag["id"])
+        if sid in sid_of_part:
+            idx = sid_of_part.index(sid)
+            parts[idx] = parts[idx] + "\n\n" + frag["md"]
+        else:
+            stray.append(frag["id"])
+    # S6: 摘要后置产物前置（标题后、首段前）
+    abstract_f = _paths(proj)["draft"] / "abstract.md"
+    if abstract_f.exists():
+        parts.insert(0, abstract_f.read_text(encoding="utf-8").strip())
     main = Path(proj) / "manuscript" / "main.md"
     if main.exists():
         bak = main.with_name(f"main.md.bak-{datetime.date.today():%Y%m%d}-assemble")
@@ -451,5 +468,312 @@ def gen_assemble(proj):
             bak.write_text(main.read_text(encoding="utf-8"), encoding="utf-8")
     main.parent.mkdir(parents=True, exist_ok=True)
     main.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
-    append_log(proj, f"gen-assemble: {len(parts)} 段 → manuscript/main.md")
-    return {"ok": True, "msg": f"已拼装 {len(parts)} 段 → {main}（旧版已备份）"}
+    msg = f"已拼装 {len(parts)} 部分 → {main}（旧版已备份）"
+    if stray:
+        msg += f"；注意: {stray} 未找到插入段，已追加在对应表格片段内待人工定位"
+    append_log(proj, f"gen-assemble: {len(parts)} 部分; 表格 {len(frags)} 张")
+    return {"ok": True, "msg": msg}
+
+
+# ─────────────────────────── S7 表格程序化渲染（二期） ───────────────────────────
+
+def _tables_dir(proj):
+    d = _paths(proj)["draft"] / "tables"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _table_slug(tid):
+    return re.sub(r"[^A-Za-z0-9]+", "-", str(tid)).strip("-").lower()
+
+
+def _contract_tables(contract):
+    """从契约图表契约中取表格行: [{id, title, caption, insert_sid, source}]。"""
+    out = []
+    for row in contract.get("figures", []):
+        if len(row) < 5:
+            continue
+        tid, ttype, title, cap, insert = row[0], row[1], row[2], row[3], row[4]
+        if "表" not in ttype and "table" not in ttype.lower():
+            continue
+        out.append({"id": tid, "title": title, "caption": cap,
+                    "insert_sid": insert, "source": row[5] if len(row) > 5 else ""})
+    return out
+
+
+def _contract_insert_map(contract):
+    return {t["id"]: t["insert_sid"] for t in _contract_tables(contract)}
+
+
+def validate_table_json(spec):
+    """表格 JSON 校验 → issues 列表（空 = 通过）。"""
+    issues = []
+    if not spec.get("id"):
+        issues.append("缺少 id")
+    headers = spec.get("headers") or []
+    rows = spec.get("rows") or []
+    if not headers:
+        issues.append("缺少 headers")
+    if not rows:
+        issues.append("缺少 rows")
+    ncol = len(headers)
+    if headers and ncol < 2:
+        issues.append("列数过少")
+    for i, r in enumerate(rows):
+        if len(r) != ncol:
+            issues.append(f"第 {i + 1} 行 {len(r)} 列 ≠ 表头 {ncol} 列")
+        if not any(str(c).strip() for c in r):
+            issues.append(f"第 {i + 1} 行全空")
+    return issues
+
+
+def render_table_md(spec):
+    """表格 JSON → 标准管道表（表头加粗，单元格内 | 转义、换行转分号）。"""
+    def cell(c):
+        s = str(c).replace("\n", "; ").replace("|", "\\|").strip()
+        return s or " "
+    head = "| " + " | ".join(f"**{cell(h)}**" for h in spec["headers"]) + " |"
+    sep = "|" + "|".join(["---"] * len(spec["headers"])) + "|"
+    body = ["| " + " | ".join(cell(c) for c in r) + " |" for r in spec["rows"]]
+    title = spec.get("title") or ""
+    prefix = f"## {spec['id']}. {title}\n\n" if title else ""
+    return prefix + "\n".join([head, sep] + body)
+
+
+def tables_render(proj, quiet=False):
+    """渲染 draft/tables/*.json → [{id, md, issues}]；仅返回校验通过的片段。"""
+    frags = []
+    for f in sorted(_tables_dir(proj).glob("*.json")):
+        try:
+            spec = json.loads(f.read_text(encoding="utf-8"))
+        except Exception as e:
+            if not quiet:
+                print(f"✗ {f.name}: JSON 解析失败 {e}")
+            continue
+        issues = validate_table_json(spec)
+        if issues:
+            if not quiet:
+                print(f"✗ {f.name}: " + "; ".join(issues))
+            continue
+        frags.append({"id": spec["id"], "md": render_table_md(spec), "issues": []})
+        if not quiet:
+            print(f"✔ {f.name} → {spec['id']}（{len(spec['rows'])} 行 x {len(spec['headers'])} 列）")
+    return frags
+
+
+def tables_extract(proj, md_path=None):
+    """从现有 Markdown 提取管道表 → draft/tables/*.json（存量稿件迁移路径）。"""
+    md = Path(md_path) if md_path else Path(proj) / "manuscript" / "main.md"
+    if not md.exists():
+        return {"ok": False, "msg": f"缺少 {md}"}
+    text = md.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    saved, i, tnum = [], 0, 0
+    while i < len(lines):
+        ln = lines[i].strip()
+        if ln.startswith("|") and i + 1 < len(lines) and re.match(r"^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$", lines[i + 1]):
+            header = [c.strip() for c in ln.strip("|").split("|")]
+            header = [re.sub(r"^\*\*|\*\*$", "", h).strip() for h in header]
+            rows = []
+            j = i + 2
+            while j < len(lines) and lines[j].strip().startswith("|"):
+                rows.append([c.strip() for c in lines[j].strip().strip("|").split("|")])
+                j += 1
+            # 表标题：向上找最近的 ## Table X. ... 标题行
+            title, tid = "", ""
+            for k in range(i - 1, max(-1, i - 6), -1):
+                m = re.match(r"^#{1,6}\s*(Table\s*\d+[.．])\s*(.*)", lines[k].strip())
+                if m:
+                    tid = re.sub(r"[.．]\s*$", "", m.group(1)).strip()
+                    title = m.group(2).strip()
+                    break
+            if not tid:
+                tnum += 1
+                tid = f"Table-X{tnum}"
+            spec = {"id": tid, "title": title, "headers": header, "rows": rows}
+            issues = validate_table_json(spec)
+            if not issues:
+                out = _tables_dir(proj) / (_table_slug(tid) + ".json")
+                out.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+                saved.append(f"{tid} ({len(rows)} 行)")
+            i = j
+            continue
+        i += 1
+    append_log(proj, f"tables-extract: {len(saved)} 张 → draft/tables/")
+    return {"ok": bool(saved), "msg": "；".join(saved) if saved else "未发现标准管道表"}
+
+
+def tables_gen_ai(proj, tid):
+    """委托 AI 按契约生成表格行数据 JSON（模型只产数据，排版由渲染器负责）。"""
+    cp = _paths(proj)["contract"]
+    if not cp.exists():
+        return {"ok": False, "msg": "缺少契约"}
+    contract = parse_contract(cp.read_text(encoding="utf-8"))
+    trow = next((t for t in _contract_tables(contract) if t["id"] == tid), None)
+    if trow is None:
+        return {"ok": False, "msg": f"契约图表契约中无表格 {tid}；现有: {[t['id'] for t in _contract_tables(contract)]}"}
+    sys.path.insert(0, str(ENGINE / "web"))
+    try:
+        import ai_client
+    except Exception as e:
+        return {"ok": False, "msg": f"ai_client 不可用: {e}"}
+    prompt = (
+        "你是学术论文表格数据整理助手。请按契约把下表的内容整理成结构化行数据。\n"
+        f"表格: {trow['id']} | 标题: {trow['title']} | 图注要点: {trow['caption']} | 数据来源: {trow['source']}\n"
+        "要求: 只输出一个 JSON，结构为 {\"id\", \"title\", \"headers\": [...], \"rows\": [[...], ...]}；"
+        "单元格内不得换行；内容必须来自项目已有材料，不得编造。\n"
+        "可参考的项目材料见下（若材料不足，输出空 rows 并在 title 末尾标注 (待补数据)。\n\n"
+    )
+    # 注入相关段产物作为数据来源（最多 6000 字）
+    st = load_gen_state(proj) or {}
+    ctx = []
+    for sid, info in (st.get("sections") or {}).items():
+        f = _paths(proj)["sections"] / info.get("file", "")
+        if f.exists():
+            ctx.append(f"## 段落 {sid}\n" + f.read_text(encoding="utf-8", errors="replace")[:2000])
+    prompt += "\n\n".join(ctx)[:6000] or "（无已完成段落，请输出空 rows）"
+    resp = str(ai_client.chat([{"role": "user", "content": prompt}]) or "")
+    m = re.search(r"\{[\s\S]*\}", resp)
+    if not m:
+        return {"ok": False, "msg": "AI 未返回 JSON"}
+    try:
+        spec = json.loads(m.group(0))
+    except Exception as e:
+        return {"ok": False, "msg": f"JSON 解析失败: {e}"}
+    spec["id"] = tid
+    issues = validate_table_json(spec)
+    if issues:
+        return {"ok": False, "msg": "AI 产出不合格: " + "; ".join(issues)}
+    out = _tables_dir(proj) / (_table_slug(tid) + ".json")
+    out.write_text(json.dumps(spec, ensure_ascii=False, indent=1), encoding="utf-8")
+    append_log(proj, f"tables-gen {tid}: {len(spec['rows'])} 行")
+    return {"ok": True, "msg": f"{tid} 行数据已生成 → {out}（请人工核对后渲染）"}
+
+
+def gen_tables(proj, tid=None, gen=False):
+    """CLI 入口: 默认渲染全部；--gen --tid 委托 AI 生成行数据。"""
+    if gen:
+        if not tid:
+            return {"ok": False, "msg": "--gen 需要 --tid"}
+        return tables_gen_ai(proj, tid)
+    frags = tables_render(proj)
+    if not frags:
+        return {"ok": False, "msg": "无可渲染表格（draft/tables/ 无有效 JSON；可先 tables --extract 迁移存量表格）"}
+    out_dir = _paths(proj)["draft"] / "tables_rendered"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for frag in frags:
+        (out_dir / (_table_slug(frag["id"]) + ".md")).write_text(frag["md"] + "\n", encoding="utf-8")
+    return {"ok": True, "msg": f"已渲染 {len(frags)} 张表格 → {out_dir}（assemble 时自动按契约插入）"}
+
+
+# ─────────────────────────── S6 摘要后置生成（二期） ───────────────────────────
+
+def _section_summaries(proj, contract, per_section_words=120):
+    """取各已完成段的压缩摘要（标题 + 每段首句），作为摘要生成的输入（不用全文）。"""
+    st = load_gen_state(proj) or {}
+    out = []
+    for s in contract.get("sections", []):
+        info = (st.get("sections") or {}).get(s["sid"], {})
+        if info.get("status") != "done":
+            continue
+        f = _paths(proj)["sections"] / info.get("file", "")
+        if not f.exists():
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        heads = re.findall(r"^#{1,6}\s*(.+)$", text, re.M)
+        firsts = []
+        for para in re.split(r"\n\s*\n", text):
+            p = para.strip()
+            if not p or p.startswith("#") or p.startswith("|") or p.startswith("!["):
+                continue
+            m = re.match(r"^.+[.!?]", p)
+            firsts.append((m.group(0) if m else p)[:200])
+        out.append(f"### {s['sid']} {s['title']}\n小节: {'; '.join(heads[:6])}\n首句摘要: {' '.join(firsts)[:per_section_words * 6]}")
+    return "\n\n".join(out)
+
+
+_ABSTRACT_STOP = set("""a an the and or of in on for to with by from as is are was were be been being
+this that these those it its we our they their which who whom what when where how not no
+can could may might shall should will would must also however moreover furthermore thus
+review reviews study studies paper evidence domain domains claim claims table figure section""".split())
+
+
+def check_abstract_alignment(abstract_text, body_text, max_words=250):
+    """摘要-正文对齐校验（启发式）：字数上限 + 每句显著词在正文的出现率 ≥50%。"""
+    issues = []
+    words = re.findall(r"[A-Za-z][A-Za-z'\-]*|\d+", abstract_text)
+    if max_words and len(words) > max_words:
+        issues.append({"severity": "P1", "type": "abstract_length",
+                       "msg": f"摘要 {len(words)} 词超出上限 {max_words}"})
+    body_tokens = set(re.sub(r"[^a-z0-9 ]", " ", body_text.lower()).split())
+    for s in re.split(r"(?<=[.!?])\s+", abstract_text.strip()):
+        toks = [t for t in re.findall(r"[a-z][a-z'\-]{5,}|\d+", s.lower()) if t not in _ABSTRACT_STOP]
+        if len(toks) < 3:
+            continue
+        hit = sum(1 for t in toks if t in body_tokens)
+        if hit / len(toks) < 0.5:
+            issues.append({"severity": "P1", "type": "abstract_unsupported",
+                           "msg": f"摘要句缺乏正文支撑（{hit}/{len(toks)} 显著词命中）: {s[:70]}..."})
+    return issues
+
+
+def gen_abstract(proj, dry_run=False, retry=1, max_words=250):
+    """全文定稿后基于各段摘要生成 Abstract/Keywords，并做对齐校验。"""
+    st = load_gen_state(proj)
+    if st is None:
+        return {"ok": False, "msg": "未初始化"}
+    cp = _paths(proj)["contract"]
+    if not cp.exists():
+        return {"ok": False, "msg": "缺少契约"}
+    contract = parse_contract(cp.read_text(encoding="utf-8"))
+    done = [s["sid"] for s in contract.get("sections", [])
+            if (st.get("sections") or {}).get(s["sid"], {}).get("status") == "done"]
+    if not done:
+        return {"ok": False, "msg": "无已完成段落——摘要必须后置生成（S6）"}
+    summaries = _section_summaries(proj, contract)
+    journal_note = ""
+    chosen = Path(proj) / "journal" / "chosen.md"
+    if chosen.exists():
+        jt = chosen.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"摘要[:：]([^\n]{0,120})", jt)
+        if m:
+            journal_note = f"期刊摘要要求: {m.group(1).strip()}\n"
+    prompt = (
+        "你是学术论文摘要写作助手。下面的各章节压缩摘要（不是全文）写一篇摘要。\n"
+        + journal_note
+        + f"硬性要求: ≤{max_words} 词；不得引入各节摘要中不存在的论断/数字/结论；"
+        "结构: 背景 1-2 句 → 方法/范围 1 句 → 核心发现 2-4 句 → 结论/展望 1-2 句；"
+        "不得出现引用编号与缩写（首次出现需全称）。\n"
+        "输出两部分: '## Abstract' 正文与 '## Keywords'（5-8 个，分号分隔）。\n\n"
+        + summaries[:9000]
+    )
+    if dry_run:
+        return {"ok": True, "msg": "dry-run prompt", "prompt": prompt}
+    sys.path.insert(0, str(ENGINE / "web"))
+    try:
+        import ai_client
+    except Exception as e:
+        return {"ok": False, "msg": f"ai_client 不可用: {e}"}
+    body_text = "\n\n".join(
+        (_paths(proj)["sections"] / (st.get("sections", {}).get(s, {}) or {}).get("file", "")).read_text(encoding="utf-8", errors="replace")
+        for s in done if (_paths(proj)["sections"] / (st.get("sections", {}).get(s, {}) or {}).get("file", "")).exists())
+    attempts, issues, text = 0, [], ""
+    while attempts <= retry:
+        resp = str(ai_client.chat([{"role": "user", "content": prompt}]) or "")
+        text = _strip_code_fence(resp)
+        m = re.search(r"##\s*Abstract\s*\n([\s\S]*?)(?=##\s*Keywords|\Z)", text)
+        abody = m.group(1).strip() if m else text.strip()
+        issues = check_abstract_alignment(abody, body_text, max_words=max_words)
+        if not any(i["severity"] == "P1" for i in issues):
+            break
+        attempts += 1
+        if attempts <= retry:
+            prompt += ("\n\n## 上一轮未通过对齐校验，请修正（不得引入正文没有的内容）：\n- "
+                       + "\n- ".join(i["msg"] for i in issues))
+    accepted = not any(i["severity"] == "P1" for i in issues)
+    if accepted:
+        (_paths(proj)["draft"] / "abstract.md").write_text(text.strip() + "\n", encoding="utf-8")
+        append_log(proj, f"gen-abstract: accepted (尝试 {attempts + 1})")
+    return {"ok": accepted,
+            "msg": ("摘要已生成 → draft/abstract.md（assemble 时自动前置）" if accepted else "未通过对齐校验"),
+            "issues": issues}

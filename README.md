@@ -63,7 +63,11 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
     python wb.py generate contract [--ai] # 生成契约(范围/大纲/图表契约/引文分配/术语), 人工锁定
     python wb.py generate section --sid S1 [--dry-run|--accept]  # 分段生成(段级门禁+重试)
     python wb.py generate status          # 段级进度
-    python wb.py generate assemble        # 拼装已接受段落 → manuscript/main.md
+    python wb.py generate assemble        # 拼装(自动按契约插入已渲染表格、前置摘要产物)
+    python wb.py generate tables          # S7: 渲染 draft/tables/*.json → 标准管道表(校验后插入)
+    python wb.py generate tables --extract [--src 文件]  # 从现有稿件提取管道表 → JSON(迁移)
+    python wb.py generate tables --gen --tid "Table 1"   # 委托 AI 按契约产行数据 JSON
+    python wb.py generate abstract [--dry-run]  # S6: 摘要后置生成(基于各段摘要)+论断对齐校验
 
 任意目录运行需 --dir <项目路径>;未指定时自动发现 ~/.dsh/papers 下的唯一项目。
 

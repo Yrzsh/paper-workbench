@@ -1220,6 +1220,18 @@ def cmd_generate(args):
             return
     elif act == "assemble":
         r = sg.gen_assemble(proj)
+    elif act == "tables":
+        if args.extract:
+            r = sg.tables_extract(proj, md_path=args.src)
+        else:
+            r = sg.gen_tables(proj, tid=args.tid, gen=args.gen)
+    elif act == "abstract":
+        r = sg.gen_abstract(proj, dry_run=args.dry_run, retry=args.retry, max_words=args.max_words)
+        if r.get("prompt"):
+            print(r["prompt"])
+            return
+        for i in r.get("issues", []):
+            print(f"  [{i['severity']}] {i['type']}: {i['msg']}")
     else:
         print(f"✗ 未知动作: {act}")
         sys.exit(1)
@@ -1293,13 +1305,17 @@ def main():
     p.set_defaults(fn=cmd_refs_fix)
 
     p = sub.add_parser("generate", help="分批生成管线(契约先行/分段生成/门禁/拼装)")
-    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble"])
+    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble", "tables", "abstract"])
     p.add_argument("--sid", default=None, help="section 动作的段号(如 S1)")
     p.add_argument("--ai", action="store_true", help="contract: 委托 AI 起草")
     p.add_argument("--dry-run", action="store_true", help="section: 只输出 prompt 不调模型")
     p.add_argument("--accept", action="store_true", help="section: 跳过门禁接受")
     p.add_argument("--retry", type=int, default=1, help="门禁失败重试次数")
     p.add_argument("--force", action="store_true", help="init: 重置")
+    p.add_argument("--gen", action="store_true", help="tables: 委托 AI 生成行数据 JSON")
+    p.add_argument("--extract", action="store_true", help="tables: 从现有稿件提取管道表 → draft/tables/*.json")
+    p.add_argument("--src", default=None, help="tables --extract: 源 Markdown(默认 manuscript/main.md)")
+    p.add_argument("--max-words", type=int, default=250, help="abstract: 摘要词数上限")
     p.add_argument("--dir", default=None, help="指定项目目录(默认自动发现)")
     p.set_defaults(fn=cmd_generate)
 

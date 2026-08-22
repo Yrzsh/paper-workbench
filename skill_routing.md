@@ -28,4 +28,4 @@
 
 - [ ] 从 `scientific-writing/figures_tables.md` 摘取表格/图生成规范进 `quality_rules.md`（防表格源损坏类事故）
 - [ ] 从 `scientific-writing/editor-first-impression.md` 摘取要点，用于预批提案/cover letter 模板优化
-- [x] 分批生成第一期已落地（`staged_gen.py` + `wb.py generate`，2026-08-22）；第二/三期（程序化表格、摘要后置、paper-staged-gen 技能）待排期
+- [x] 分批生成一/二期已落地（2026-08-22）：一期契约+分段+门禁；二期程序化表格渲染（JSON→管道表，含存量提取迁移）+ 摘要后置生成与论断对齐校验；三期（paper-staged-gen 技能、Web 段级进度）待排期
