@@ -1812,6 +1812,9 @@ def quality_check(project_dir, record=False):
         (re.compile(r'\[DATA REQUIRED\]'), "P0", "[DATA REQUIRED]"),
         (re.compile(r'<!--\s*/?INSERT-(?:FIG|TAB)\s*-->'), "P0", "<!-- INSERT-FIG/TAB -->"),
         (re.compile(r'___'), "P1", "___"),
+        # 2026-08-22 补充：HS 项目实战漏检的两类占位符
+        (re.compile(r'\[\s*Insert\s+(?:Figure|Table)\s+\d+[^]]*\]', re.I), "P1", "[Insert Figure/Table n ...]"),
+        (re.compile(r'\[[^][]*(?:待补充|待填写|to be added|to be provided|作者信息)[^][]*\]', re.I), "P1", "[作者信息/内容待补充]"),
     ]
     for pat, sev, label in _ph_patterns_qc:
         matches = pat.findall(text)
@@ -2564,6 +2567,14 @@ def main():
     p.add_argument("--style", default="springer-numeric", help="springer-numeric/ama/apa 或 CSL: crib/<name>.csl")
     p.set_defaults(fn=cmd_format_refs)
 
+    p = sub.add_parser("lang-check", help="LanguageTool 语言质量检查(本地优先,无 Java 回退公共 API)")
+    p.add_argument("file")
+    p.add_argument("--lang", default="en-US")
+    p.add_argument("--out", default=None, help="JSON 明细输出")
+    p.add_argument("--max", type=int, default=40, help="报告明细条数上限")
+    p.add_argument("--api-only", action="store_true", help="跳过本地,直接公共 API")
+    p.set_defaults(fn=cmd_lang_check)
+
     p = sub.add_parser("cn2bib", help="把 CNKI 导出的中文题录(GB/T 7714)解析为 BibTeX")
     p.add_argument("file")
     p.add_argument("--out", default=None)
@@ -2723,6 +2734,18 @@ def cmd_format_refs(args):
         print("\n".join(lines))
         return
     print("\n".join(format_references(args.bibfile, args.style)))
+
+
+def cmd_lang_check(args):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lang_check as _lc
+    text = Path(args.file).read_text(encoding="utf-8", errors="replace")
+    cleaned = _lc.strip_markdown(text)
+    matches, mode = _lc.lang_check(cleaned, args.lang, prefer_local=not args.api_only)
+    print(_lc.render_report(args.file, matches, mode, args.lang, args.max))
+    if args.out:
+        Path(args.out).write_text(json.dumps(matches, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"JSON 明细 → {args.out}")
 
 
 def cmd_cn2bib(args):
@@ -3790,12 +3813,25 @@ def figure_numbering_check(md_text):
         return issues
     body = _body_without_refs(md_text)
     for label in ("Figure", "Table"):
+        # 位置感知编号提取（2026-08-22 修复误报）：覆盖单数（Table 1 / 1a 子图）、
+        # 复数列表（Tables 1, 2 and 3）与区间（Tables 1-3）；Supplementary Table
+        # 不参与正文编号序列。此前仅识别单数形式，复数首次提及被漏记 → 首现序列
+        # 失真 → 对实际 1,2,3,4 顺序误报 P1。
+        _sup_guard = r"(?<![Ss]upplementary )"
+        occur = []  # (pos, number)
+        for m in re.finditer(rf"{_sup_guard}\b{label}s\s+(\d+(?:\s*[,–-]\s*\d+)*(?:\s+and\s+\d+)?)", body, re.I):
+            pos, grp = m.start(), m.group(1)
+            for tok in re.split(r"\s*,\s*|\s+and\s+", grp):
+                tok = tok.strip()
+                if re.fullmatch(r"\d+\s*[–-]\s*\d+", tok):
+                    lo, hi = re.split(r"[–-]", tok)
+                    occur.extend((pos, x) for x in range(int(lo.strip()), int(hi.strip()) + 1))
+                elif tok.isdigit():
+                    occur.append((pos, int(tok)))
+        for m in re.finditer(rf"{_sup_guard}\b{label}\s+(\d+)[a-z]?(?![\dA-Za-z])", body, re.I):
+            occur.append((m.start(), int(m.group(1))))
         first_appear = []
-        # 子图感知：Figure 1a/1b 记作 Figure 1（[a-z]? 吃掉子图后缀，(?![\dA-Za-z]) 防多位数截断）；
-        # re.I 归一小写写法。注意 (\d+)(?![\dA-Za-z]) 会把子图整体排除，
-        # 首现序列缺位反而误判乱序（'Figure 1a…figure 2' → [2] → P1 误报）
-        for m in re.finditer(rf"\b{label}\s+(\d+)[a-z]?(?![\dA-Za-z])", body, re.I):
-            n = int(m.group(1))
+        for _, n in sorted(occur, key=lambda x: x[0]):
             if n not in first_appear:
                 first_appear.append(n)
         expected = 1

@@ -1007,6 +1007,28 @@ def cmd_review_auto(args):
     (review_dir / "academic-norm.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"  → review/academic-norm.md")
 
+    # 8) 语言质量（LanguageTool；2026-08-22 开源集成；仅信息性，不计入门禁：
+    #    拉丁学名会被拼写规则误报，避免污染 P0/P1 清单；人工按报告抽查）
+    print("== [8/8] 语言质量 (lang_check / LanguageTool) ==")
+    lines = ["# 语言质量检查", "", f"> 生成: {now} | 工具: lang_check.py (LanguageTool, picky 模式)",
+             "> 说明: 本报告为信息性参考，不计入门禁问题清单（拉丁学名易被拼写规则误报）。", ""]
+    if not main_md.exists():
+        lines.append("> ⚠ 缺少 manuscript/main.md")
+    else:
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import lang_check as _lc
+            text = main_md.read_text(encoding="utf-8", errors="replace")
+            lang = "en-US" if re.search(r"[A-Za-z]{4,}", text[:2000]) else "zh-CN"
+            matches, mode = _lc.lang_check(_lc.strip_markdown(text), lang, prefer_local=True)
+            body = _lc.render_report(str(main_md), matches, mode, lang, 60)
+            lines.append(body.split("\n", 1)[1] if "\n" in body else body)
+            print(f"  → review/language.md（{len(matches)} 条，模式 {mode}）")
+        except Exception as e:
+            lines.append(f"> ⚠ 语言检查跳过（网络/依赖不可用）: {e}")
+            print(f"  → 语言检查跳过: {e}")
+    (review_dir / "language.md").write_text("\n".join(lines), encoding="utf-8")
+
     # 各审查项状态
     # 各审查项状态
     review_items = [
@@ -1017,6 +1039,7 @@ def cmd_review_auto(args):
         ("结构审计", "review/structure.md"),
         ("PaperSpine 维度", "review/paperspine.md"),
         ("学术规范", "review/academic-norm.md"),
+        ("语言质量", "review/language.md"),
     ]
     summary_rows = []
     for name, path in review_items:
