@@ -1,0 +1,31 @@
+# 技能路由规则（skill_routing）
+
+> 避免多套写作/审稿技能风格冲突。原则：**每个阶段只有一个主技能源，其余仅作参考**。
+> 2026-08-22 建立（依据当日对 ~/.dsh/skills/ 的适用性评估，详见工作区《技能评估》）。
+
+## 阶段路由表
+
+| 工作台阶段 | 主技能/规则源 | 参考（不冲突时才用） | 禁用 |
+|---|---|---|---|
+| research 文献调研 | 工作台内置工具链（五源检索 + CrossRef/refs_pipeline 核验） | academic-researcher 的分析框架（仅作思路） | 用通用助手技能替代核验工具 |
+| journal 期刊调研 | `journal/chosen.md`（官方指南摘要为唯一权威）；期刊库条目（如有） | — | 套用其他期刊技能（如 sci-* 的 Science 预算） |
+| framework 框架 | `templates/outline-review.md` + `quality_rules.md` | write-scientific-manuscript/section-logic（每节回答一个问题） | — |
+| draft 写作 | `quality_rules.md` + `build_stage_prompt` 内置约束 | scientific-writing（writing_principles）；scientific-prose-style | 同时启用两套写作风格技能 |
+| review 审查 | `toolbox.quality_check` + review-auto 流水线（唯一裁决者） | scientific-writing/reporting_guidelines（扩充检查项时参考） | 以技能建议推翻门禁判定 |
+| submit 投稿 | `journal/chosen.md` 格式要求 + `submit/checklist.md` | sci-submission 的清单思路（仅思路）；sci-rebuttal（审稿后回复） | 照搬 Science 格式预算 |
+
+## 冲突裁决顺序
+
+期刊官方要求（chosen.md） > 工作台门禁（quality_check） > quality_rules.md > 技能建议 > 模型默认倾向
+
+## 期刊适配纪律（借鉴 sci-workflow 的 fit-first 思想）
+
+- 任何写作/格式动作前先确认目标期刊要求（chosen.md 非空且已核实），否则先补期刊调研
+- 期刊专属技能（如 sci-* 家族为 Science 专用）**不得跨刊套用**：其硬性预算（摘要字数/图表数/结构）只对该刊有效
+- 新接入技能前在本文件登记路由位置，未登记的技能不进入生产链路
+
+## 待办（技能资产转化）
+
+- [ ] 从 `scientific-writing/figures_tables.md` 摘取表格/图生成规范进 `quality_rules.md`（防表格源损坏类事故）
+- [ ] 从 `scientific-writing/editor-first-impression.md` 摘取要点，用于预批提案/cover letter 模板优化
+- [ ] 分批生成方案落地后，新增 `paper-staged-gen` 技能并登记路由
