@@ -1224,7 +1224,7 @@ def cmd_generate(args):
         if args.extract:
             r = sg.tables_extract(proj, md_path=args.src)
         else:
-            r = sg.gen_tables(proj, tid=args.tid, gen=args.gen)
+            r = sg.gen_tables(proj, tid=getattr(args, "tid", None), gen=args.gen)
     elif act == "abstract":
         r = sg.gen_abstract(proj, dry_run=args.dry_run, retry=args.retry, max_words=args.max_words)
         if r.get("prompt"):
@@ -1312,6 +1312,7 @@ def main():
     p.add_argument("--accept", action="store_true", help="section: 跳过门禁接受")
     p.add_argument("--retry", type=int, default=1, help="门禁失败重试次数")
     p.add_argument("--force", action="store_true", help="init: 重置")
+    p.add_argument("--tid", default=None, help="tables: 表格编号(如 \"Table 1\")")
     p.add_argument("--gen", action="store_true", help="tables: 委托 AI 生成行数据 JSON")
     p.add_argument("--extract", action="store_true", help="tables: 从现有稿件提取管道表 → draft/tables/*.json")
     p.add_argument("--src", default=None, help="tables --extract: 源 Markdown(默认 manuscript/main.md)")
