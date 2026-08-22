@@ -71,3 +71,6 @@ _fix_*.py
 _test_*.py
 _audit_*.py
 _audit_*.ps1
+
+# 临时测试文件
+_stage_*

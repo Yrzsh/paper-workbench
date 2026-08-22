@@ -1157,6 +1157,16 @@ def cmd_import(args):
     print("\n提示: 对比后如需替换正文, 把 imported_*.md 复制为 manuscript/main.md。")
 
 
+
+def cmd_refs_fix(args):
+    """参考文献核验/修复管线（委托 refs_pipeline）。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import refs_pipeline
+    if not hasattr(args, "max"):
+        args.max = 60
+    refs_pipeline.cmd_fix(args)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="wb", description="Paper Workbench CLI — 论文写作审查全流程工作台")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1213,6 +1223,13 @@ def main():
     p.add_argument("--dir", default=None, help="论文项目目录(默认自动查找)")
     p.add_argument("--max-pages", type=int, default=None, help="pdf 最多读多少页")
     p.set_defaults(fn=cmd_import)
+
+    p = sub.add_parser("refs-fix", help="参考文献核验/修复管线(CrossRef 标题反查,见 refs_pipeline.py)")
+    p.add_argument("file", help="references.md 路径")
+    p.add_argument("--apply", action="store_true", help="写回修复(默认预览)")
+    p.add_argument("--report", default=None, help="报告输出路径")
+    p.add_argument("--max", type=int, default=60, help="标题反查上限")
+    p.set_defaults(fn=cmd_refs_fix)
 
     args = ap.parse_args()
     args.fn(args)

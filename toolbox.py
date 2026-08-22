@@ -2561,7 +2561,7 @@ def main():
 
     p = sub.add_parser("format-refs", help="格式化参考文献")
     p.add_argument("bibfile")
-    p.add_argument("--style", default="springer-numeric", choices=["springer-numeric", "ama", "apa"])
+    p.add_argument("--style", default="springer-numeric", help="springer-numeric/ama/apa 或 CSL: crib/<name>.csl")
     p.set_defaults(fn=cmd_format_refs)
 
     p = sub.add_parser("cn2bib", help="把 CNKI 导出的中文题录(GB/T 7714)解析为 BibTeX")
@@ -2711,6 +2711,17 @@ def cmd_chart(args):
 
 
 def cmd_format_refs(args):
+    style = args.style
+    if style == "crib" or style.endswith(".csl") or style.startswith("csl:"):
+        # CSL 渲染路径（citeproc-py，见 refs_pipeline.py）
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import refs_pipeline
+        text = Path(args.bibfile).read_text(encoding="utf-8")
+        bib = refs_pipeline.extract_bibtex(text)
+        entries = refs_pipeline.parse_entries(bib)
+        lines = refs_pipeline.format_refs_csl(bib, style.replace("csl:", ""), [e["id"] for e in entries])
+        print("\n".join(lines))
+        return
     print("\n".join(format_references(args.bibfile, args.style)))
 
 

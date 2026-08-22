@@ -61,6 +61,13 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 
 任意目录运行需 --dir <项目路径>;未指定时自动发现 ~/.dsh/papers 下的唯一项目。
 
+## 目录维护约定（2026-08-22 精简后）
+
+- **一次性脚本归档**：仅为单个项目/单次调试服务的脚本（`apply_*`/`parse_*`/`debug_*`/`diag_*` 等）放 `scripts/_archive/`，不进 `README` 或 `AGENTS.md`；参数化、可跨项目复用的检查脚本留在 `scripts/` 顶层。
+- **禁用 .bak 备份**：本目录是 git 仓库，历史快照一律走 `git commit`；修改前需要快照时先提交（或打标签），不再产生 `*.bak*` 文件。
+- **新工具优先独立模块**：新增能力优先写成独立模块（如 `refs_pipeline.py`），通过 `wb.py`/`toolbox.py` 注册命令接入，避免继续膨胀单体文件。
+
+
 ## 开源工具箱（toolbox.py）
 
 统一封装多个开源工具，供 CLI / Web / Harness 子代理调用：
@@ -70,6 +77,20 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 - BibTeX 解析与核验：bibtexparser + Crossref + arXiv
 - 引用收窄：used-refs 从正文 [n] 引用反推参考文献使用清单(候选池 → 最终引用表)
 - 数据分析与图表：pandas + matplotlib + seaborn
+
+## 引文管线（refs_pipeline.py，2026-08-22 开源集成）
+
+基于 habanero（CrossRef 官方客户端）+ citeproc-py + pybtex 的参考文献核验/修复/格式化管线：
+
+    python refs_pipeline.py fix framework/references.md [--apply] [--report PATH]  # 全量核验+标题反查修复
+    python refs_pipeline.py format framework/references.md --style crib            # CSL 渲染(数字制)
+    python refs_pipeline.py verify framework/references.md                          # 只读核验
+    python wb.py refs-fix framework/references.md [--apply]                         # 等价入口
+    python toolbox.py format-refs framework/references.md --style crib              # 等价入口
+
+- `fix` 默认预览模式：生成 `review/ref-fixes.md` 修订报告；`--apply` 写回 bibtex 块
+- `--style crib` 映射到 Taylor & Francis NLM 数字制 CSL（CRIB 无专属样式）；首次使用自动从 Zotero 样式库/GitHub API 下载到 `templates/csl/`
+- 依赖见 `web/requirements.txt`（habanero / citeproc-py / pybtex）
 
 示例：
 
