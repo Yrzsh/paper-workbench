@@ -2575,6 +2575,11 @@ def main():
     p.add_argument("--api-only", action="store_true", help="跳过本地,直接公共 API")
     p.set_defaults(fn=cmd_lang_check)
 
+    p = sub.add_parser("ai-screen", help="AI 痕迹预筛查(统计红旗,非最终裁决)")
+    p.add_argument("file")
+    p.add_argument("--out", default=None, help="JSON 明细输出")
+    p.set_defaults(fn=cmd_ai_screen)
+
     p = sub.add_parser("cn2bib", help="把 CNKI 导出的中文题录(GB/T 7714)解析为 BibTeX")
     p.add_argument("file")
     p.add_argument("--out", default=None)
@@ -2734,6 +2739,17 @@ def cmd_format_refs(args):
         print("\n".join(lines))
         return
     print("\n".join(format_references(args.bibfile, args.style)))
+
+
+def cmd_ai_screen(args):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ai_screen as _as
+    text = Path(args.file).read_text(encoding="utf-8", errors="replace")
+    res = _as.ai_screen(text)
+    print(_as.render_report(args.file, res))
+    if args.out:
+        Path(args.out).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"JSON 明细 → {args.out}")
 
 
 def cmd_lang_check(args):
