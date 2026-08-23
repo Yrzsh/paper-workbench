@@ -166,3 +166,11 @@
 - **过程审计三规则**（process_audit, 产物 mtime vs 台账）：修改晚于最近 quality_check → P1 unverified_edit; 晚于一切后处理工具 → P0 bypassed_toolchain; 近 7 天活跃修改但零技能登记 → P2 no_skill_engagement。实测：模拟绕过被正确判 suspect+P0。口径原则：不禁止 agent 写字（LLM 生成本来就是它的工作）, 只强制关键处理链（门禁复检/机械修复/图表/导出/技能登记）走工具留痕。
 - **FastMCP 坑**：call_tool 返回形态不稳定（list[TextContent] 或 (content, structured) 元组）, 消费端要两种都兼容; @mcp.tool() 装饰后无 .fn 属性, 测试走 mcp.call_tool 异步路径; stdio 模式下 stdout 属于协议, 模块级 stderr 包装后测试脚本不可再包（asyncio 关闭时 I/O closed file 崩溃）。
 - **冒烟 28/28**：新增 [11] MCP 端到端断言（工具注册数 + 中文技能搜索命中）。台账/索引缓存进 .gitignore（本地运行时数据）。
+
+
+## 2026-08-23（三）MCP 全量工具暴露（27 工具, 覆盖检索/文献池/写作/绘图/收口）
+- **工具面全盘点**：toolbox 25 个 CLI 子命令 + refs_pipeline 3 个 + AnySearch 2 个。分层暴露原则：检索/文献/写作规范/去AI味/导入单列工具; data-gate/refs-ledger/contribution-check 等已被 quality_check 聚合调用, 不单独暴露; chart 被 figure_render 三路路由取代。
+- **AnySearch 是 MCP-over-HTTP**（api.anysearch.com/mcp, 需 app_config.json key）, 非本机 MCP server。web_search/web_extract 封装它的 search/extract 函数。
+- **坑1: 字符串字面量转义**——补丁脚本用三重引号包 Python 源码时, 源码里的 `\n` 会被真实换行切断字符串。修复: 写文件后必 ast.parse 校验, 发现问题按 repr 定位再补丁。
+- **坑2: 函数名核对**——ai_client 聊天工具里的 data_stats 在 toolbox 里实际叫 stats_csv。MCP 封装必须逐函数核对真实签名, 不能按聊天工具 schema 猜。
+- **冒烟 31/31**：[11] 断言扩展到 27 工具注册 + literature_search 真实返回文献 + data_stats 统计正确。新增工具全部真调验证过（非空壳）。

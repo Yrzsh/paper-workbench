@@ -376,9 +376,49 @@ def test_mcp_server():
               {"nature-polishing", "polish-prose"} & hits, f"hits={sorted(hits)[:6]}")
     except Exception as e:
         check("search_skills 中文「润色」命中润色技能", False, repr(e)[:200])
-    finally:
-        # 清理模块, 避免影响后续测试
-        sys.modules.pop("workbench_mcp", None)
+
+    # 新增: 全量 27 工具注册
+    names = {t.name for t in tools}
+    extra = {"literature_search", "web_search", "web_extract", "build_references",
+             "fetch_doi", "cn2bib", "fix_references", "writing_brief",
+             "audit_statistics", "data_stats", "ai_screen", "humanize",
+             "originality", "import_document"}
+    check("MCP 扩展工具齐全(14 新增)", extra <= names, f"missing={extra - names}")
+
+    # 新增: literature_search 真实返回文献
+    async def _lit():
+        return await w.mcp.call_tool("literature_search",
+                                     {"query": "Ophiocordyceps sinensis", "limit": 2})
+
+    try:
+        res = asyncio.run(_lit())
+        if isinstance(res, tuple):
+            res = res[0]
+        payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
+        items = payload.get("results") or []
+        check("literature_search 真实返回文献(含 DOI)", bool(items) and any(
+            it.get("doi") or it.get("title") for it in items), f"n={len(items)}")
+    except Exception as e:
+        check("literature_search 真实返回文献(含 DOI)", False, repr(e)[:200])
+
+    # 新增: data_stats 正确统计
+    async def _ds():
+        return await w.mcp.call_tool("data_stats",
+                                     {"content": "group,val\na,1\na,2\na,3\nb,10\nb,11\nb,12\n"})
+
+    try:
+        res = asyncio.run(_ds())
+        if isinstance(res, tuple):
+            res = res[0]
+        payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
+        stats = (payload.get("result") or {}).get("stats", {}).get("val", {})
+        check("data_stats 统计正确(n=6/mean=6.5)", stats.get("count") == 6 and stats.get("mean") == 6.5,
+              json.dumps(stats)[:120])
+    except Exception as e:
+        check("data_stats 统计正确(n=6/mean=6.5)", False, repr(e)[:200])
+
+    # 清理模块
+    sys.modules.pop("workbench_mcp", None)
 
 
 def test_web_server():

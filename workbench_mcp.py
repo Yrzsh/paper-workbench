@@ -19,6 +19,22 @@
   图表与导出
     - figure_render      三路绘图路由（data→matplotlib/NPG; schematic→PPT; origin）
     - export_docx        Word 导出（TNR 模板 + 图片内嵌）
+  检索与文献池（学术库/网页/全文/文献池全链路）
+    - literature_search  多源学术检索（OpenAlex/arXiv/Crossref/PubMed）
+    - web_search          AnySearch 网页检索（灰色文献/期刊指南）
+    - web_extract         AnySearch 抓取 URL 全文
+    - build_references    检索生成/合并参考文献 BibTeX（可写项目池）
+    - fetch_doi           DOI → 元数据（核验/补全）
+    - cn2bib              CNKI 中文题录 → BibTeX
+    - fix_references      Crossref 标题反查修复作者/DOI
+  写作规范与自查
+    - writing_brief       项目/阶段写作规范 brief（句子/引用/主线纪律）
+    - audit_statistics    统计报告审计（均值缺 SD / p 值缺方法）
+    - data_stats          CSV 数值列画像
+  去 AI 味与诚信
+    - ai_screen / humanize / originality
+  导入
+    - import_document     pdf/docx → 规范化 Markdown
   过程审计（防绕过）
     - process_audit      产物修改时间 vs 台账工具调用记录比对
     - ledger_query       查询台账
@@ -478,6 +494,295 @@ def ledger_query(project: str = "", tool: str = "", last_n: int = 50) -> str:
     return _ok({"ok": True, "count": len(entries[-last_n:]), "entries": entries[-last_n:]})
 
 
+
+
+# ─────────────────────────── 检索与文献池 ───────────────────────────
+
+@mcp.tool()
+def literature_search(query: str, sources: str = "openalex,arxiv,crossref,pubmed", limit: int = 10) -> str:
+    """多源学术检索（OpenAlex/arXiv/Crossref/PubMed），返回标题/年份/DOI/作者/出处。
+
+    用于文献调研、找相关研究。与 web_search（网页/灰色文献）互补。
+    来源: 四源自动去重合并。"""
+    t0 = time.time()
+    srcs = [s.strip() for s in (sources or "openalex,arxiv,crossref,pubmed").split(",") if s.strip()]
+    try:
+        import toolbox
+        res = toolbox.search_literature(query, srcs, int(limit or 10))
+        _ledger_append({"tool": "literature_search", "query": query, "sources": srcs,
+                        "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "results": res})
+    except Exception as e:
+        _ledger_append({"tool": "literature_search", "query": query, "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def web_search(query: str, max_results: int = 8) -> str:
+    """AnySearch 网页检索（学术库之外的网页/灰色文献/期刊指南/新闻）。
+
+    与 literature_search（学术库元数据）互补。需在 app_config.json 配置
+    anysearch API key（无 key 时返回配置提示, 不静默）。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.anysearch_search(query, int(max_results or 8))
+        _ledger_append({"tool": "web_search", "query": query, "ok": True,
+                        "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "web_search", "query": query, "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def web_extract(url: str) -> str:
+    """AnySearch 抓取指定 URL 全文（Markdown）。用于读取期刊作者指南页/文献全文。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.anysearch_extract(url)
+        _ledger_append({"tool": "web_extract", "url": url, "ok": True,
+                        "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "web_extract", "url": url, "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def build_references(query: str, project: str = "", sources: str = "openalex,arxiv,crossref,pubmed",
+                     limit: int = 30, min_total: int = 80) -> str:
+    """检索并生成/合并参考文献 BibTeX（多源去重+DOI 核验+近 5 年优先+高相关标注）。
+
+    project 提供时写入该项目的 framework/references.md。用于自动生成参考文献清单。"""
+    t0 = time.time()
+    srcs = [s.strip() for s in (sources or "openalex,arxiv,crossref,pubmed").split(",") if s.strip()]
+    try:
+        import toolbox
+        res = toolbox.build_refs(query, srcs, int(limit or 30), int(min_total or 80),
+                                 out_file=project or None)
+        _ledger_append({"tool": "build_references", "query": query, "project": project,
+                        "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "build_references", "query": query, "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def fetch_doi(doi: str) -> str:
+    """按 DOI 从 Crossref 获取文献元数据（标题/作者/年份/卷期页/期刊）。用于核验或补全参考文献。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.fetch_doi(doi)
+        _ledger_append({"tool": "fetch_doi", "doi": doi, "ok": True,
+                        "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "fetch_doi", "doi": doi, "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def cn2bib(text: str) -> str:
+    """把 CNKI 导出的中文题录（GB/T 7714 格式）解析为 BibTeX。
+
+    中文文献/学位论文/专利条目场景（如中国被毛孢 Hirsutella 综述）。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.cn2bib(text)
+        _ledger_append({"tool": "cn2bib", "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "cn2bib", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def fix_references(bib_text: str, dry_run: bool = False) -> str:
+    """参考文献核验+标题反查修复（Crossref）。补全作者、DOI，修复 .s001 等元数据问题。
+
+    用 refs_pipeline 引擎。dry_run=True 只报告不应用。"""
+    t0 = time.time()
+    import tempfile
+    try:
+        import refs_pipeline as rp
+        with tempfile.NamedTemporaryFile("w", suffix=".bib", delete=False,
+                                         encoding="utf-8", dir=str(WB / "data")) as f:
+            f.write(bib_text)
+            tmp = f.name
+        try:
+            entries = rp.parse_entries(rp.extract_bibtex(bib_text))
+            if not dry_run:
+                plan = rp.build_fix_plan(entries, max_lookups=min(60, len(entries) + 20))
+                new_bib, applied = rp.apply_plan(bib_text, plan)
+                result = {"ok": True, "dry_run": False, "applied": len(applied),
+                          "fixes": applied[:20], "bibtex": new_bib}
+            else:
+                plan = rp.build_fix_plan(entries, max_lookups=min(60, len(entries) + 20))
+                result = {"ok": True, "dry_run": True, "planned": len(plan),
+                          "plan": [{"doi": p.get("doi"), "problem": p.get("problem", "")[:80]}
+                                   for p in plan[:30]]}
+            _ledger_append({"tool": "fix_references", "ok": True,
+                            "ms": int((time.time() - t0) * 1000)})
+            return _ok(result)
+        finally:
+            try:
+                Path(tmp).unlink()
+            except Exception:
+                pass
+    except Exception as e:
+        _ledger_append({"tool": "fix_references", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+# ─────────────────────────── 写作规范与自查 ───────────────────────────
+
+@mcp.tool()
+def writing_brief(project: str, stage: str = "draft") -> str:
+    """获取当前项目/阶段的写作规范 brief（句子纪律/引用纪律/主线锚定/字数预算）。
+
+    agent 写作前先调用本工具拿项目级约束, 避免凭通用模板动笔。"""
+    t0 = time.time()
+    proj = Path(project)
+    if not (proj / "state.json").exists():
+        return _ok({"ok": False, "error": f"非工作台项目: {project}"})
+    try:
+        sys.path.insert(0, str(WB / "web"))
+        import ai_client
+        # 组装项目级写作约束：质量规则 + 阶段技能 + 检查点
+        brief = []
+        try:
+            q = ai_client.load_quality_context(proj)
+            if q:
+                brief.append(q[:4000])
+        except Exception:
+            pass
+        try:
+            skills = ai_client.get_stage_skills(stage)
+            if skills:
+                brief.append("## 本阶段建议技能\\n" + "、".join(f"{n}（{d[:50]}）" for n, d in skills))
+        except Exception:
+            pass
+        # 检查点要求
+        try:
+            st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+            brief.append(f"## 当前阶段: {st.get('stage', '?')} / 类型: {st.get('type', '?')}")
+        except Exception:
+            pass
+        _ledger_append({"tool": "writing_brief", "project": str(proj), "stage": stage,
+                        "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "stage": stage, "brief": "\n\n".join(brief)})
+    except Exception as e:
+        _ledger_append({"tool": "writing_brief", "project": str(proj), "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def audit_statistics(content: str) -> str:
+    """审计稿件文本的统计报告：均值缺 SD、p 值缺检验方法。返回问题行号与描述。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.audit_stats(content)
+        _ledger_append({"tool": "audit_statistics", "ok": True,
+                        "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "issues": res})
+    except Exception as e:
+        _ledger_append({"tool": "audit_statistics", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def data_stats(content: str) -> str:
+    """统计 CSV 数据各数值列的 n/均值/最小/最大/标准差。用于快速了解实验数据。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.stats_csv(content)
+        _ledger_append({"tool": "data_stats", "ok": True,
+                        "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "data_stats", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+# ─────────────────────────── 去 AI 味与诚信 ───────────────────────────
+
+@mcp.tool()
+def ai_screen(content: str) -> str:
+    """AI 痕迹预筛查（统计红旗, 非最终裁决）。"""
+
+    t0 = time.time()
+    try:
+        import ai_screen as _as
+        res = _as.ai_screen(content)
+        _ledger_append({"tool": "ai_screen", "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "ai_screen", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def humanize(content: str, lang: str = "zh") -> str:
+    """AI 味/人性化多维检测（句式模板/机械重复/过度对称等）。
+
+    lang=zh 中文稿 / en 英文稿。信息性报告, 辅助 polish-prose 等技能。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.humanize_check(content, lang=lang)
+        _ledger_append({"tool": "humanize", "lang": lang, "ok": True,
+                        "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "humanize", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def originality(content: str, corpus_dir: str = "") -> str:
+    """本地原创性/重复度检查。corpus_dir 可选：已有语料库目录做相似度比对；缺省仅做基础检查。"""
+    t0 = time.time()
+    try:
+        import toolbox
+        res = toolbox.originality_check(content, corpus_dir or None)
+        _ledger_append({"tool": "originality", "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "result": res})
+    except Exception as e:
+        _ledger_append({"tool": "originality", "ok": False})
+        return _ok({"ok": False, "error": str(e)})
+
+
+# ─────────────────────────── 导入 ───────────────────────────
+
+@mcp.tool()
+def import_document(file: str, kind: str = "") -> str:
+    """导入外部稿件为规范化 Markdown。kind=pdf/docx, 缺省按扩展名推断。
+
+    docx: python-docx 直读(标题/表格识别); pdf: pdfplumber 直读(文本+表格+双栏)。"""
+    t0 = time.time()
+    p = Path(file)
+    if not p.exists():
+        return _ok({"ok": False, "error": f"文件不存在: {file}"})
+    k = (kind or p.suffix.lower().lstrip("."))
+    if k not in ("pdf", "docx"):
+        return _ok({"ok": False, "error": f"不支持的格式: {k}（仅 pdf/docx）"})
+    out = p.with_suffix(".md")
+    code, res = _run_cli(["toolbox.py", f"import-{k}", str(p), "--out", str(out)], timeout=180)
+    _ledger_append({"tool": "import_document", "file": str(p), "kind": k,
+                    "ok": code == 0 and out.exists(),
+                    "ms": int((time.time() - t0) * 1000)})
+    return _ok({"ok": code == 0 and out.exists(), "out": str(out),
+                "output": res[-1500:]})
+
+
+# ─────────────────────────── 项目导航 ───────────────────────────
 # ─────────────────────────── 项目导航 ───────────────────────────
 
 @mcp.tool()
