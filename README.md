@@ -24,6 +24,7 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 - checklists/ — 6 阶段检查清单(review 阶段含审查流水线 8 步)
 - workbench_mcp.py — **跨生态 MCP 服务**(stdio):任何支持 MCP 的 agent(Claude Code/Cursor/Codex/Qoder/TRAE/DSH)注册后可自主调用全部工作台工具与 500+ 学术技能;所有工具调用写入 data/tool_ledger.jsonl 台账,process_audit 比对产物修改时间暴露"绕过工具链的直接修改"
 - register_mcp.py — 一键注册/注销 paper-workbench MCP 到本机各 agent 生态(Qoder/Cursor/Codex 自动写入,Claude Code/TRAE 打印配置片段)
+- runner.py — 任务派发层(方案B):收到写论文指令生成八步任务书(flow.md 协议),派发给 dsh/claude/codex 执行者;强制检索/门禁/绘图/导出走工作台 MCP(防阳奉阴违),全程台账留痕
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
   - server.py — HTTP 服务(默认 8123)
   - index.html — 桌面风格前端
