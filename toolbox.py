@@ -1947,8 +1947,15 @@ def quality_check(project_dir, record=False):
         if n_refs == 0:
             issues.append({"severity": "P1", "type": "references_count", "msg": "framework/references.md 中没有可解析的 BibTeX 文献"})
         else:
-            recent = sum(1 for e in ref_entries if str(e.get("year", "")).isdigit() and int(e["year"]) >= current_year - 4)
-            ratio = recent / n_refs
+            # 时效性只按同行评议条目计算(2026-08-23): 专利/书籍等历史或法规证据
+            # (如负性声明核验所引的中国专利)不承担文献时效性预期, 纳入分母会把
+            # 评审要求的证据性文档误判为"文献陈旧"(HS 修订实证: 40/100→38%)
+            articles = [e for e in ref_entries
+                        if str(e.get("type", "article")).lower() in ("article", "journal", "inproceedings")]
+            if not articles:
+                articles = ref_entries
+            recent = sum(1 for e in articles if str(e.get("year", "")).isdigit() and int(e["year"]) >= current_year - 4)
+            ratio = recent / len(articles)
             if n_refs < min_refs:
                 issues.append({"severity": "P1", "type": "references_count", "msg": f"参考文献数量偏少：当前 {n_refs} 条，建议至少 {min_refs} 条"})
             if ratio < 0.4 and not is_letter:
@@ -3961,6 +3968,130 @@ def submission_preflight_check(project_dir):
     return issues
 
 
+def species_italics_consistency_check(md_text):
+    """F1 [P1] 同一拉丁学名同时存在斜体与正体两种写法。
+
+    只报"同一双名(含缩写属名)两种写法并存"的确定性问题:
+    普通英文短语(如 Random mutagenesis)因从未出现斜体写法, 不会被误判。
+    来源: 2026-08-23 Hirsutella 综述导师审稿 F1(全文 153 处学名未斜体)。"""
+    issues = []
+    if not md_text:
+        return issues
+    italic = set(re.findall(r"\*([A-Z][a-z]{2,}|[A-Z]\.) ([a-z]{3,})\*", md_text))
+    if not italic:
+        return issues
+    plain_pat = re.compile(r"(?<![\w*])([A-Z][a-z]{2,}|[A-Z]\.) ([a-z]{3,})(?![\w*])")
+    for m in plain_pat.finditer(md_text):
+        pair = (m.group(1), m.group(2))
+        if pair in italic:
+            phrase = f"{m.group(1)} {m.group(2)}"
+            issues.append({
+                "severity": "P1", "type": "species_italics_inconsistent",
+                "msg": f"拉丁学名「{phrase}」在稿件中同时存在斜体与正体两种写法,请统一为斜体(全文)",
+            })
+            if len(issues) >= 8:
+                issues.insert(0, {"severity": "P1", "type": "species_italics_inconsistent",
+                                  "msg": f"学名斜体/正体不一致共多处(最多展示 8 处),建议全文统一处理"})
+                break
+    # 去重: 同一学名只报一次
+    seen, dedup = set(), []
+    for it in issues:
+        key = it["msg"].split("「")[-1].split("」")[0] if "「" in it["msg"] else it["msg"]
+        if key not in seen:
+            seen.add(key)
+            dedup.append(it)
+    return dedup
+
+
+def empty_citation_check(md_text):
+    """F8 [P1] 空引用占位 () / (()) 与双括号引用 ((n)。
+
+    引文绑定未完成的投稿硬伤, 必须清零。来源: 2026-08-23 导师审稿 F8。"""
+    issues = []
+    if not md_text:
+        return issues
+    body = _body_without_refs(md_text)
+    for m in re.finditer(r"\(\s*\)|\(\(\s*\)\)|\(\(\d", body):
+        ctx = body[max(0, m.start() - 40):m.start() + 12].replace("\n", " ")
+        issues.append({
+            "severity": "P1", "type": "empty_citation",
+            "msg": f"空/异常引用占位「{m.group(0)}」(引文绑定未完成): ...{ctx}...",
+        })
+    return issues
+
+
+def citation_first_appearance_check(md_text):
+    """F9 [P2 观察] 数字引用编号应按正文首次出现顺序递增(Vancouver 顺序编码制)。
+
+    首现顺序非递增意味着编号与出现次序脱节(如后期插入文献未重排)。
+    来源: 2026-08-23 导师审稿 F9(105 条文献 15 处首现顺序违规)。"""
+    issues = []
+    if not md_text or _citation_style(md_text) != "numeric":
+        return issues
+    body = _body_without_refs(md_text)
+    first = {}
+    for m in re.finditer(r"\((\d+(?:\s*(?:-{1,2}|[–—]|,)\s*\d+)*)(?:\s*;[^)]*)?\)", body):
+        for part in re.split(r"\s*,\s*", m.group(1)):
+            part = part.strip()
+            rm = re.match(rf"({_NUM})\s*{_SEP}\s*({_NUM})$", part)
+            if rm:
+                a, b = int(rm.group(1)), int(rm.group(2))
+                if a <= b and b - a <= 200:
+                    for n in range(a, b + 1):
+                        first.setdefault(n, m.start())
+            elif part.isdigit():
+                first.setdefault(int(part), m.start())
+    if not first:
+        return issues
+    order = [n for n, _ in sorted(first.items(), key=lambda kv: kv[1])]
+    viol = [(order[i], order[i + 1]) for i in range(len(order) - 1) if order[i] > order[i + 1]]
+    if viol:
+        issues.append({
+            "severity": "P2", "type": "citation_first_appearance_order",
+            "msg": f"编号未按首次出现顺序递增({len(viol)} 处, 如 {viol[:5]}); "
+                   f"顺序编码制要求首现顺序为 1,2,3,...,定稿时应统一重排",
+        })
+    return issues
+
+
+def manuscript_ref_list_sync_check(md_text):
+    """[P1] 正文引用编号集合 vs 文末 References 节条目一致性(稿内自洽)。
+
+    与 citation_count_consistency_check(对 framework 池)互补: 本检查只看稿件自身,
+    池未同步时稿内仍可自洽; 稿内不自洽则一定是引用或列表缺失。
+    背景: 2026-08-23 HS 修订中重排编号后池未同步, 现有检查只报了池层。"""
+    issues = []
+    if not md_text or _citation_style(md_text) != "numeric":
+        return issues
+    cited = _cited_numbers(md_text)
+    if not cited:
+        return issues
+    m = re.search(r"#{1,6}\s*(?:references|参考文献)\s*\n", md_text, re.I)
+    if not m:
+        return issues
+    refs = re.split(r"\n#{1,6}\s", md_text[m.end():])[0]
+    ids = set()
+    for pm in re.finditer(r"^\s*\[?(\d{1,3})[\.\]]\s", refs, re.M):
+        ids.add(int(pm.group(1)))
+    if not ids:
+        return issues
+    if len(ids) != len(cited):
+        missing = sorted(cited - ids)[:8]
+        extra = sorted(ids - cited)[:8]
+        msg = f"正文引用 {len(cited)} 条 vs 文末列表 {len(ids)} 条"
+        if missing:
+            msg += f"; 引用了但列表缺失: {missing}"
+        if extra:
+            msg += f"; 列表有但正文未引用: {extra}"
+        issues.append({"severity": "P1", "type": "manuscript_ref_list_sync", "msg": msg})
+    elif max(cited) > max(ids):
+        issues.append({
+            "severity": "P1", "type": "manuscript_ref_list_sync",
+            "msg": f"正文最大引用编号 {max(cited)} 超出文末列表最大编号 {max(ids)}",
+        })
+    return issues
+
+
 def academic_norm_check(md_text, ref_entries=None):
     """聚合 E31-E45 学术规范检查，供 quality_check / review-auto 统一调用。"""
     issues = []
@@ -3986,6 +4117,11 @@ def academic_norm_check(md_text, ref_entries=None):
         table_content_consistency_check,
         pathway_attribution_check,
         lambda t: citation_suffix_sync_check(t, ref_entries),
+        # 2026-08-23 导师审稿缺口补齐(F1/F8/F9 + 稿内一致性)
+        species_italics_consistency_check,
+        empty_citation_check,
+        citation_first_appearance_check,
+        manuscript_ref_list_sync_check,
     ):
         try:
             issues.extend(fn(md_text) or [])
