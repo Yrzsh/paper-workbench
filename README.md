@@ -20,7 +20,7 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 - figure_pptx.py — PPT 绘图路由（python-pptx 程序化绘制示意图/流程图 → PowerPoint COM 导出高清 PNG；源 PPTX 可二次编辑）
 - figure_router.py — 绘图三路确定性分发（data→matplotlib/NPG；schematic→PPT 路由；origin→Origin COM）；CLI --json 与 Web POST /api/figure/render
 - figure_styles.py — 统一科研配色（ggsci NPG/AAAS、Okabe-Ito、Paul Tol）与 matplotlib 出版级预设
-- templates/ — 6 阶段产物模板(12 个)
+- templates/ — 6 阶段产物模板(21 个,含 article/review/thesis 类型变体与 CSL 样式)
 - checklists/ — 6 阶段检查清单(review 阶段含审查流水线 8 步)
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
   - server.py — HTTP 服务(默认 8123)

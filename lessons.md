@@ -147,3 +147,13 @@
 - 改造二：figure_router.py 确定性三路分发（不依赖 AI 判断）；示意图必须存档源 PPTX；Origin 不可达时明确报错建议回退，不静默。
 - 改造三：paper-figure-routing 技能（~/.dsh/skills/）让 DSH Agent 可按 description 自主发现路由决策树。
 - 改造四：gen_delegate 委托指令附阶段建议技能清单（复用阶段映射，失败回退静态清单）。
+
+
+## 2026-08-23（导师审稿驱动的修稿 + 工作台加固与精简）
+- **"单独过/全量挂"未必是状态污染**：冒烟 [8] 全量稳定失败,前一会话归因为 [10b] 污染 [8]——实证为三重巧合：dashboard_data() 每请求全量跑 quality_check（随项目数线性, 秒级）× 测试用 1s 超时高频轮询制造被放弃请求的堆积雪崩（越轮询越慢, 永远无法在 1s 内完成）× 固定端口 8199 被中断会话的孤儿服务占用（防双实例保护让新进程静默退出）。修复：dashboard 30s TTL 缓存 + 防狗 pile 锁（缓存命中 7ms）；测试改空闲端口 + 单次长超时探测。**诊断"页面/接口偶发慢"先看无缓存全量计算 + 短超时轮询的组合**。
+- **池同步陷阱（再犯预警兑现）**：正文编号按首现顺序重排后 framework/references.md 池若不同步重生成, citation 一致性检查立刻误报。纪律：**重排编号 = 必须重生成池**（从稿内 References 节提取, NLM→BibTeX）。
+- **中文/专利文献解析三坑**：(1) "(Chinese)" 标注排在 DOI 之后, 不先剥离会破坏 DOI 尾部锚定;(2) "China patent application XXX" 比 "China patent XXX" 多一个词, 专利正则要兼容;(3) 书籍可以有 DOI, @book 判定不能要求"无 DOI"。
+- **时效门禁分母原则**：近5年占比按同行评议条目（article/journal/inproceedings）计算——专利/书籍是审稿要求纳入的历史证据, 不承担文献时效性预期, 计入分母会把"补证据"误判为"文献陈旧"。
+- **审稿意见 → 工作台检查的正向转化**：新增 species_italics_consistency（同一学名斜体/正体并存, 只报并存避免把普通短语误判为学名）、empty_citation、citation_first_appearance_order（P2 观察）、manuscript_ref_list_sync（稿内自洽, 与池层互补）。回归：HS 82 分 0 P1, A. niger 91 分无回归。
+- **Crossref 批量补全要过三道闸**：.s001 补充材料 DOI 陷阱（再次命中×2）; 作者名脏数据（全大写姓氏/声调符号/family-given 颠倒）; 缩写格式统一（'X. Y.'→'XY', 与稿件既有 NLM 风格一致）。自动应用后必须逐条抽查。
+- **精简纪律执行**：21 个已完成使命的一次性脚本归档 scripts/_archive/（保留 9 个 AGENTS.md 引用的参数化脚本）; 删除可再生测试产物（data/charts+tables 20 个）、零引用的 web/autotest.html 与孤儿模板 cn-refs.md/figures-review.md; origin_mcp_server.py 因 DSH 正在运行（MCP 已注册）保留。删除前全部经 grep 引用核查, git 即备份。
