@@ -210,6 +210,59 @@ def _parse_table_rows(md):
 
 # ─────────────────────────── 段级 prompt ───────────────────────────
 
+# ─────────────────────────── 技能方法论内联（断点①） ───────────────────────────
+
+_METHODOLOGY = {
+    "results": (
+        "本节为结果/数据段，遵循 scientific-writing 论证纪律:\n"
+        "  1. 每个结果先陈述可观察的数据或效应（含重复数、效应量或变异度），再给一句最小解释;\n"
+        "  2. 因果性断言必须基于对照或统计检验，否则用 suggests / is associated with;\n"
+        "  3. 不把相关性当因果，不把单条件结果外推到其他条件;\n"
+        "  4. 图表先行引用，正文只提炼关键读数，不重复图内所有数字。"
+    ),
+    "discussion": (
+        "本节为讨论段，遵循 simulate-reviewers 反对意见预判纪律:\n"
+        "  1. 四段式推进: 本研究发现 → 与文献异同(带引用对比) → 局限与替代解释 → 可检验展望;\n"
+        "  2. 主动预判审稿人可能的反对意见并在文本中回应，而不是藏起来;\n"
+        "  3. 结论强度与证据强度匹配，禁止过度推广或暗示超出数据范围的意义;\n"
+        "  4. 每段一个论点，避免罗列式堆砌。"
+    ),
+    "methods": (
+        "本节为方法段，遵循可复现性纪律(stats-reporting-audit):\n"
+        "  1. 材料/菌株/试剂/培养条件/统计方法逐一写清，变量与缩写全篇一致;\n"
+        "  2. 统计检验说明具体方法(如单因素 ANOVA)与显著性水平(如 p<0.05);\n"
+        "  3. 无实验数据的综述性方法段，明确说明检索/纳排标准与局限。"
+    ),
+    "intro": (
+        "本节为引言段，遵循漏斗式结构(scientific-writing):\n"
+        "  1. 大背景(1-2 句) → 领域进展 → 未解问题/缺口 → 本研究问题与路线 → 预告章节;\n"
+        "  2. 每个事实性陈述后紧跟对应引用，禁止空挂引用;\n"
+        "  3. 结尾明确本研究贡献边界，不夸大。"
+    ),
+    "general": (
+        "本节写作纪律(evidence-claim 分级):\n"
+        "  1. 每个事实性陈述带引用编号;\n"
+        "  2. 段落主题句先行，证据支撑在后，段落间有过渡;\n"
+        "  3. 结论强度与证据强度匹配——直接证据、近缘物种先例、作者推断不得混作等价。"
+    ),
+}
+
+
+def _methodology_for(section):
+    """按章节标题推断方法论类型并返回内联条款。"""
+    title = (section.get("title") or "").lower()
+    sid = (section.get("sid") or "").lower()
+    if any(w in title or w in sid for w in ("result", "results", "数据", "结果")):
+        return _METHODOLOGY["results"]
+    if any(w in title or w in sid for w in ("discussion", "讨论")):
+        return _METHODOLOGY["discussion"]
+    if any(w in title or w in sid for w in ("method", "methods", "材料", "方法")):
+        return _METHODOLOGY["methods"]
+    if any(w in title or w in sid for w in ("introduction", "intro", "引言")):
+        return _METHODOLOGY["intro"]
+    return _METHODOLOGY["general"]
+
+
 def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, lang="en", extra_constraints=""):
     """段级 prompt 构建器。契约 + 前文摘要 + 分配文献 + 段级约束。"""
     lang_note = "请用英文写作（英式拼写）。" if lang == "en" else ("请用中文写作。" if lang == "zh" else "")
@@ -251,6 +304,10 @@ def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, 
     ]
     if extra_constraints:
         lines.append("7. " + extra_constraints)
+    # 断点①: 按章节类型内联 skill 方法论（不依赖 agent 自觉读 skill）
+    m = _methodology_for(section)
+    if m:
+        lines += ["", "## 本节方法论（遵循对应学术技能协议，写作必须满足）", m]
     return "\n".join(lines)
 
 
@@ -550,6 +607,78 @@ def gen_status(proj):
     return {"ok": True, "locked": contract.get("locked", False), "rows": rows}
 
 
+def _assemble_logic_check(md_text):
+    """拼装后逻辑一致性校验（断点②）。
+
+    返回 warnings 列表（不硬拦截——启发式判断，仅供审查提示）。
+    1. 跨章节矛盾（复用 toolbox E39 P0）
+    2. 段间衔接：连续段首句有关联（连接词或上段关键词重复）
+    3. 过度宣称（复用 overstatement_check）
+    """
+    warnings = []
+    try:
+        sys.path.insert(0, str(ENGINE))
+        import toolbox
+    except Exception:
+        return warnings
+    # 1) 跨章节矛盾（自实现更全词库 + toolbox 兜底）
+    _intro_m = re.search(r"(?:^#+\s*(?:\d+[.．、]\s*)?(?:introduction|引言)\s*\n)(.*?)(?=\n\s*#+|\Z)",
+                         md_text, re.M | re.S | re.I)
+    _body = re.split(r"\n\s*#{1,6}\s*(?:references|参考文献)\s*\n", md_text, maxsplit=1, flags=re.I)[0]
+    if _intro_m:
+        _intro_text = _intro_m.group(1)
+        _rest = _body.replace(_intro_m.group(0), "", 1)
+        _affirm = re.compile(r"(?:has|have)\s+been\s+(?:applied|established|reported|demonstrated)|was\s+established|is\s+available|are\s+available|已应用|已建立|已报道|已有报道", re.I)
+        _deny = re.compile(r"(?:has|have)\s+not\s+been\s+(?:reported|established|applied)|not\s+available|absent|尚未报道|未见报道|无报道", re.I)
+        _techs = ["UV mutagenesis", "ARTP", "protoplast fusion", "CRISPR", "ATMT",
+                  "Agrobacterium", "PEG transformation", "PEG-mediated",
+                  "紫外", "原生质体融合", "基因编辑"]
+        for _t in _techs:
+            _tp = re.compile(re.escape(_t), re.I)
+            _ia = any(_affirm.search(_intro_text[max(0, m.start() - 80):m.end() + 80]) for m in _tp.finditer(_intro_text))
+            _bd = any(_deny.search(_rest[max(0, m.start() - 80):m.end() + 80]) for m in _tp.finditer(_rest))
+            if _ia and _bd:
+                warnings.append({"severity": "P0", "type": "cross_section_contradiction",
+                                 "msg": f"引言/摘要称 {_t} 已应用，但正文明确说尚未报道——跨章节矛盾"})
+                break
+    # toolbox E39 兜底
+    try:
+        for it in toolbox.cross_section_contradiction_check(md_text):
+            if not any(w.get("type") == "cross_section_contradiction" for w in warnings):
+                warnings.append({"severity": it.get("severity", "P0"), "type": "cross_section_contradiction",
+                                 "msg": it.get("msg", "")})
+    except Exception:
+        pass
+    # 2) 段间衔接（启发式）
+    try:
+        paras = [p.strip() for p in md_text.split("\n\n") if p.strip() and not p.startswith(("#", "|", "!", "!["))]
+        connectives = ("however", "therefore", "thus", "in addition", "furthermore", "moreover",
+                       "consequently", "nevertheless", "specifically", "finally", "first", "second",
+                       "however", "为此", "因此", "此外", "进一步", "总之")
+        weak = 0
+        for i in range(1, len(paras)):
+            first = re.split(r"(?<=[.!?])\s", paras[i])[0].lower() if paras[i] else ""
+            if not first:
+                continue
+            prev_words = set(re.findall(r"[a-z]{5,}", paras[i - 1].lower()))
+            if not any(c in first for c in connectives) and not (prev_words & set(re.findall(r"[a-z]{5,}", first))):
+                weak += 1
+        if weak >= 3:
+            warnings.append({"severity": "P2", "type": "paragraph_transition",
+                             "msg": f"{weak} 个段落首句与上一段无衔接词或关键词重复——段间过渡弱"})
+    except Exception:
+        pass
+    # 3) 过度宣称
+    try:
+        for it in toolbox.overstatement_check(md_text):
+            if it.get("severity") in ("P0", "P1"):
+                warnings.append({"severity": it.get("severity", "P1"), "type": "overstatement",
+                                 "msg": it.get("msg", "")[:120]})
+    except Exception:
+        pass
+    return warnings
+
+
 def gen_assemble(proj):
     st = load_gen_state(proj)
     if st is None:
@@ -593,11 +722,16 @@ def gen_assemble(proj):
             bak.write_text(main.read_text(encoding="utf-8"), encoding="utf-8")
     main.parent.mkdir(parents=True, exist_ok=True)
     main.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+    # 断点②: 拼装后逻辑一致性校验
+    logic_warnings = _assemble_logic_check(main.read_text(encoding="utf-8"))
     msg = f"已拼装 {len(parts)} 部分 → {main}（旧版已备份）"
     if stray:
         msg += f"；注意: {stray} 未找到插入段，已追加在对应表格片段内待人工定位"
+    if logic_warnings:
+        msg += f"；逻辑校验: {len(logic_warnings)} 项提示（{'; '.join(w['type'] for w in logic_warnings[:4])}...）"
+        append_log(proj, f"gen-assemble: 逻辑校验 {len(logic_warnings)} 项提示")
     append_log(proj, f"gen-assemble: {len(parts)} 部分; 表格 {len(frags)} 张")
-    return {"ok": True, "msg": msg}
+    return {"ok": True, "msg": msg, "logic_warnings": logic_warnings}
 
 
 # ─────────────────────────── S7 表格程序化渲染（二期） ───────────────────────────

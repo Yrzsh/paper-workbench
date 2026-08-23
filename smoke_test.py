@@ -530,6 +530,37 @@ def test_staged_gen_gates():
     check("generate --help 含 --reason 参数", "--reason" in r.stdout)
 
 
+
+
+def test_flow_pipeline():
+    print("[13] 八步流程: skill 方法论内联 + assemble 逻辑校验")
+    sys.path.insert(0, str(BASE))
+    import staged_gen as sg
+    # 方法论内联
+    C = {"sections": [{"sid": "R1", "title": "Results: yields", "budget": 300}],
+         "citations": {"ref1": ["R1"]}, "locked": True}
+    p = sg.build_section_prompt(C, C["sections"][0], "", [])
+    check("Results 段内联科学写作方法论",
+          "本节方法论" in p and "因果性断言必须基于对照" in p)
+    p2 = sg.build_section_prompt(C, {"sid": "D1", "title": "Discussion", "budget": 300}, "", [])
+    check("Discussion 段内联审稿预判方法论",
+          "simulate-reviewers" in p2 and "四段式推进" in p2)
+    # 逻辑校验: 跨章节矛盾
+    contra = ("## Introduction\nUV mutagenesis has been applied in this fungus.\n\n"
+              "## Results\nUV mutagenesis has not been reported in this fungus.\n")
+    w = sg._assemble_logic_check(contra)
+    check("逻辑校验: 跨章节矛盾 P0", any(x["type"] == "cross_section_contradiction" for x in w))
+    # 逻辑校验: 段间衔接
+    weak = ("Photosynthesis drives carbon fixation rapidly. The rate varies.\n\n"
+            "Volcanic rocks contain unusual mineral assemblages here. Text follows.\n\n"
+            "Quantum computers require cryogenic temperatures precisely. Details matter.\n\n"
+            "Ancient languages encode grammar in intricate inflections. More text.\n")
+    w2 = sg._assemble_logic_check(weak)
+    check("逻辑校验: 段间弱衔接 P2", any(x["type"] == "paragraph_transition" for x in w2))
+    # flow.md 存在
+    check("流程协议 flow.md 存在", (BASE / "flow.md").exists())
+
+
 def main():
     print("Paper Workbench Smoke Test")
     print("=" * 40)
@@ -551,6 +582,7 @@ def main():
     test_used_refs()
     test_anova_table()
     test_staged_gen_gates()
+    test_flow_pipeline()
     test_mcp_server()
     test_web_server()
     print("=" * 40)

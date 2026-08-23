@@ -193,3 +193,12 @@
 - **27→17**：删 10 个（used_refs/lang_check/list_projects/project_status/cn2bib/fix_references/audit_statistics/data_stats/ai_screen/humanize），保留用户点名的三类（检索含 anysearch、写作技能链、origin/ppt 绘图）+ 门禁/导出/诚信/导入/审计。删工具不删能力——被删的仍可 CLI 调用。
 - **区间删除函数块的 off-by-one 坑**：按行区间删"@mcp.tool()+def"块时，相邻函数的 @mcp.tool() 装饰行会被上一个删除区间的终点判定误吃（originality 丢了装饰行没被注册，冒烟 missing={'originality'} 暴露）。**修法：删除后必须 list_tools() 实列工具数核对，不能只看语法。**
 - 冒烟 35/35。纪律沉淀：精简也要带验证，删除类改动比新增更需实测。
+
+
+## 2026-08-23（六）八步流程固化 + 断点①②补齐（内容质量导向）
+- **用户流程确认**：八步编排（①方向→②期刊→③检索→④框架→⑤文献↔章节→⑥skill 分段写作→⑦逻辑合理→⑧拼装审核）。六步已具备，断点两处：⑥ skill 方法论未内联、⑦ 逻辑校验薄弱。
+- **断点① skill 方法论内联**：不依赖 agent 自觉 read_skill，而是 build_section_prompt 按章节类型（Results/Discussion/Methods/Intro/通用）自动内联方法论条款——Results→证据分级+因果须对照；Discussion→四段式+预判审稿人；Methods→可复现；Intro→漏斗+禁空挂。**这是"内容质量"方向的正确解法：方法论强制进生成上下文，而非依赖自觉。**
+- **断点② assemble 逻辑校验**：_assemble_logic_check 在拼装后自动跑——跨章节矛盾(P0)/段间衔接(P2)/过度宣称(P1)。关键教训：toolbox E39 的 affirm 词库只认复数("have been applied")，单数("has been applied")漏检——自实现时补全单复数形式 + toolbox 兜底。
+- **流程固化 flow.md**：八步协议每步标注 输入→动作→工具→门禁→输出→推进条件；SKILL.md 注入协议引用。**"流程要清楚"的落地 = 把流程写成可检查的文档协议，而不是靠各人理解。**
+- **启发式阈值设计**：段间衔接 weak>=3 需要 ≥4 段才触发——阈值型检查测试必须用跨阈值用例（上轮教训复用）。启发式校验只做提示不硬拦截（避免误伤），P0 跨章节矛盾才强制修复。
+- 冒烟 40/40：[13] 方法论内联 + 逻辑校验 + flow.md 断言。
