@@ -624,4 +624,49 @@ def import_document(file: str, kind: str = "") -> str:
                 "output": res[-1500:]})
 
 
+# ─────────────────────────── 任务派发（方案 B：执行者可插拔） ───────────────────────────
+
+@mcp.tool()
+def list_executors() -> str:
+    """列出可用执行者（dsh / claude / codex）及其可用性。
+
+    dsh 后端立即可用；claude/codex 需 CLI 安装后启用（未装会标注不可用）。"""
+    try:
+        import runner
+        exes = runner.list_executors()
+        _ledger_append({"tool": "list_executors", "ok": True})
+        return _ok({"ok": True, "executors": exes})
+    except Exception as e:
+        return _ok({"ok": False, "error": str(e)})
+
+
+@mcp.tool()
+def dispatch_task(goal: str, executor: str = "dsh", project: str = "", journal: str = "",
+                  lang: str = "en", ptype: str = "review", timeout: int = 1800,
+                  dry_run: bool = False) -> str:
+    """派发写论文任务给执行者（dsh/claude/codex），八步任务书驱动（flow.md 协议）。
+
+    生成八步任务书（确定期刊→检索→框架→文献↔章节→skill 分段写作→逻辑校验→
+    拼装审核→投稿材料）→ 派发给指定执行者 → 台账留痕。
+    任务书强制约束：检索/门禁/绘图/导出必须走工作台 MCP（防阳奉阴违）。
+    dry_run=True 只返回任务书 prompt 不派发。"""
+    t0 = time.time()
+    try:
+        import runner
+    except Exception as e:
+        return _ok({"ok": False, "error": f"runner 不可用: {e}"})
+    tb = runner.build_taskbook(goal, project=project, journal=journal, lang=lang, ptype=ptype)
+    prompt = runner.taskbook_prompt(tb)
+    if dry_run:
+        _ledger_append({"tool": "dispatch_task", "executor": executor, "goal": goal[:120],
+                        "dry_run": True, "ok": True, "ms": int((time.time() - t0) * 1000)})
+        return _ok({"ok": True, "dry_run": True, "taskbook": tb, "prompt": prompt})
+    r = runner.dispatch(executor, prompt, cwd=project or None, timeout=int(timeout or 1800))
+    _ledger_append({"tool": "dispatch_task", "executor": executor, "goal": goal[:120],
+                    "ok": r.get("ok"), "ms": int((time.time() - t0) * 1000)})
+    return _ok({"ok": r.get("ok"), "executor": executor, "taskbook": tb,
+                "text": str(r.get("text", ""))[:4000],
+                "tool_calls": len(r.get("tool_calls") or []),
+                "error": r.get("error")})
+
 # ─────────────────────────── 项目导航 ───────────────────────────

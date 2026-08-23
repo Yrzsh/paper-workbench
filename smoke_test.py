@@ -561,6 +561,36 @@ def test_flow_pipeline():
     check("流程协议 flow.md 存在", (BASE / "flow.md").exists())
 
 
+
+
+def test_dispatch():
+    print("[14] 任务派发层: 执行者抽象 + 八步任务书")
+    sys.path.insert(0, str(BASE))
+    import runner
+    # 任务书生成
+    tb = runner.build_taskbook("写一篇关于 Hirsutella 的综述")
+    check("八步任务书生成", len(tb["steps"]) == 8 and tb["steps"][0]["phase"] == "journal"
+          and tb["steps"][-1]["phase"] == "submit")
+    # 任务书 prompt 含强制约束
+    p = runner.taskbook_prompt(tb)
+    check("任务书含防绕过约束", "必须走工作台工具" in p and "generate section" in p
+          and "figure_render" in p)
+    # 执行者检测
+    exes = {e["name"]: e["available"] for e in runner.list_executors()}
+    check("执行者抽象含 dsh/claude/codex", {"dsh", "claude", "codex"} <= set(exes))
+    # dispatch_task MCP 工具注册
+    import asyncio
+    sys.path.insert(0, str(BASE))
+    import workbench_mcp as wm
+
+    async def _lt():
+        return await wm.mcp.list_tools()
+
+    names = {t2.name for t2 in asyncio.run(_lt())}
+    check("dispatch_task/list_executors 已注册",
+          {"dispatch_task", "list_executors"} <= names, f"missing={names & {'dispatch_task', 'list_executors'}}")
+
+
 def main():
     print("Paper Workbench Smoke Test")
     print("=" * 40)
@@ -583,6 +613,7 @@ def main():
     test_anova_table()
     test_staged_gen_gates()
     test_flow_pipeline()
+    test_dispatch()
     test_mcp_server()
     test_web_server()
     print("=" * 40)
