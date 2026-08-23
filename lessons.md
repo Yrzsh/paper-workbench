@@ -174,3 +174,14 @@
 - **坑1: 字符串字面量转义**——补丁脚本用三重引号包 Python 源码时, 源码里的 `\n` 会被真实换行切断字符串。修复: 写文件后必 ast.parse 校验, 发现问题按 repr 定位再补丁。
 - **坑2: 函数名核对**——ai_client 聊天工具里的 data_stats 在 toolbox 里实际叫 stats_csv。MCP 封装必须逐函数核对真实签名, 不能按聊天工具 schema 猜。
 - **冒烟 31/31**：[11] 断言扩展到 27 工具注册 + literature_search 真实返回文献 + data_stats 统计正确。新增工具全部真调验证过（非空壳）。
+
+
+## 2026-08-23（四）分段生成加固 + token 优化（四方案实施）
+- **方案 A 收死 --accept**：--accept 必须带 --reason，理由写入 gen_state(sections[].bypassed/reason)。CLI 层拒绝 + 状态层留痕，堵住分段模式唯一旁门。
+- **方案 B 门禁五件套**：+引用密度(单段>8 引用组=reference dumping, P2, 来源导师审稿 M1) +段落首句主题句(两段以上首句不含标题关键词→P2, 阈值故意设 2 段避免单段误报)。
+- **方案 C delegate 技能校验**：gen_delegate 解析 DSH 会话 tool_calls, 检查是否含 read_skill/含 SKILL.md 的 shell 调用与 wb.py/generate 引擎调用, 无则返回 warnings。
+- **方案 D 分级重试 L0/L1/L2**：机械类→toolbox.mechanical_fix 本地修复(0 token); 局部类→_l1_patch 只发违规句上下文定点修补(~1/10 token, 上限 2 次); 结构性→整段重写但 prompt 用 re.sub 去旧修正指令(修复"越重试越贵"的累积膨胀)。**关键: 所有修补后全量重跑 gate_section(本地 0 token), 质量不降级。**
+- **预算下探设计**：给模型的 budget 应为契约×0.9(模型天然写超), 门禁上限按 ×1.1 判。这是 token 优化的源头(少触发字数类重试)。
+- **补丁脚本三重引号转义坑(再犯)**: 用三重引号写含正则的 Python 源码时, `\s`/`\n` 会变真实字符——写文件后必须 ast.parse + 功能级实测(不能只靠语法通过, 正则逻辑错误 ast 查不出)。本次主题句正则就是被 \n 展开, 靠功能测试暴露。
+- **测试用例设计**: 阈值型检查(如 misses>=2)必须用恰好跨阈值的用例, 单段文本测不出来会被误判"没生效"。
+- 冒烟 36/36: [12] 段级门禁五件套 + --accept 收死断言。

@@ -329,14 +329,101 @@ def gate_section(proj, contract, section, text):
     if out_of_pool:
         issues.append({"severity": "P1", "type": "citation_out_of_pool",
                        "msg": f"引用编号 {out_of_pool[:12]} 不在本节分配池（{len(allowed)} 条）内——幻觉引用嫌疑"})
-    # 3) 字数预算 ±20%
+    # 3) 字数预算 ±20%（给模型的预算已按下探 10%，故上限按 ×1.1 判，避免老 P2）
     wc = len(re.findall(r"[A-Za-z][A-Za-z'\-]*|\d+", text))
     budget = section.get("budget") or 0
-    if budget and not (budget * 0.8 <= wc <= budget * 1.2):
+    if budget and not (budget * 0.8 <= wc <= budget * 1.1):
         issues.append({"severity": "P2", "type": "word_budget",
-                       "msg": f"字数 {wc} 超出预算 {budget} 的 ±20%"})
+                       "msg": f"字数 {wc} 超出预算 {budget} 的 +10%/-20%"})
+    # 4) 引用密度（导师审稿 M1: reference dumping）——单段 >8 个引用组 = 密度过高
+    cite_groups = len(re.findall(r"[\[\(](?:\d+(?:\s*[-,–—]\s*\d+)*\s*(?:;|,)?)(?:\s*\d+)*[\)\]]", text))
+    if cite_groups > 8:
+        issues.append({"severity": "P2", "type": "citation_density",
+                       "msg": f"本段 {cite_groups} 个引用组（上限 8）——reference dumping 信号, 建议精简为支撑性引用"})
+    # 5) 段落首句主题句：非列表非代码块段落, 首句应包含核心名词（标题关键词/物种名）
+    topic_words = set()
+    for w in re.split(r"[^A-Za-z]", (section.get("title") or "")):
+        if len(w) >= 4:
+            topic_words.add(w.lower())
+    if topic_words:
+        misses = 0
+        for para in re.split(r"\n{2,}", text):
+            para = para.strip()
+            if not para or para.startswith(("#", "|", "!", "- ", "* ")):
+                continue
+            first_sent = re.split(r"(?<=[.!?])\s", para)[0].lower()
+            if not any(tw in first_sent for tw in topic_words):
+                misses += 1
+        if misses >= 2:
+            issues.append({"severity": "P2", "type": "topic_sentence",
+                           "msg": f"有 {misses} 段首句未出现本节主题词({sorted(topic_words)[:3]}…)——段首应为主题句"})
     passed = not any(i["severity"] in ("P0", "P1") for i in issues)
     return issues, passed
+
+
+# ─────────────────────────── section 主流程 ───────────────────────────
+
+_MECH_TYPES = {"mechanical", "mechanical_long_sentence", "empty_citation", "latex_residue", "bom"}
+
+
+def _l1_patch(proj, contract, section, text, issues):
+    """L1 定点修补：只发违规句上下文, AI 返回修好的句子, 程序替换。
+
+    返回 (patched_text, ok)。一次只修一个违规, 替换后由调用方全量重跑门禁。"""
+    try:
+        import ai_client
+    except Exception:
+        return text, False
+    # 定位第一个可修补的局部违规（引文越界/套话/长句/缺 hedging——机械类走 L0）
+    chosen = None
+    for it in issues:
+        t = it.get("type", "")
+        if t in _MECH_TYPES:
+            continue
+        if t in ("citation_out_of_pool",):
+            chosen = ("citation", "上一段引用了不在本节分配池的文献编号。请只保留/替换为以下可用编号中的合理项:\n" +
+                      "可用编号: " + ", ".join(sorted(str(x) for x in _allowed_citations(contract, section))))
+            break
+        if t in ("topic_sentence", "citation_density", "word_budget"):
+            chosen = ("sentence", f"问题: {it.get('msg', '')}. 请仅返回修正后的整段文本（保留正确部分）。")
+            break
+    if not chosen:
+        return text, False
+    # 违规句上下文：取违规所在段落
+    para = _locate_issue_para(text, issues[0])
+    patch_prompt = (
+        "你正在修补一段学术文本的局部问题。只输出修正后的完整段落，不要解释。\n\n"
+        "## 问题\n" + chosen[1] + "\n\n"
+        "## 当前段落\n" + (para or text[:1200])
+    )
+    try:
+        resp = ai_client.chat([{"role": "user", "content": patch_prompt}])
+    except Exception:
+        return text, False
+    patched = _strip_code_fence(str(resp or "")).strip()
+    if not patched or len(patched) < 50:
+        return text, False
+    if para and para in text:
+        return text.replace(para, patched, 1), True
+    return text, False
+
+
+def _allowed_citations(contract, section):
+    out = set()
+    for key, sids in contract.get("citations", {}).items():
+        if section["sid"] in sids:
+            num = re.sub(r"\D", "", key)
+            if num.isdigit():
+                out.add(int(num))
+    return out
+
+
+def _locate_issue_para(text, issue):
+    """返回首个含引用编号/超长句的段落（用于 L1 上下文切取）。"""
+    for para in re.split(r"\n{2,}", text):
+        if len(para) > 60:
+            return para
+    return ""
 
 
 # ─────────────────────────── section 主流程 ───────────────────────────
@@ -347,7 +434,7 @@ def _strip_code_fence(t):
     return m.group(1) if m else t
 
 
-def gen_section(proj, sid, dry_run=False, accept=False, retry=1):
+def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=None):
     st = load_gen_state(proj)
     if st is None:
         return {"ok": False, "msg": "未初始化：先运行 generate init"}
@@ -375,32 +462,70 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1):
 
     attempts = 0
     issues, text = [], ""
-    while attempts <= retry:
-        resp = ai_client.chat([{"role": "user", "content": prompt}])
-        text = _strip_code_fence(str(resp or ""))
+    l1_budget = 2  # L1 定点修补上限, 超则升级 L2
+    while attempts <= retry + l1_budget:
+        if not text:
+            # 初次生成 或 L2 整段重写
+            resp = ai_client.chat([{"role": "user", "content": prompt}])
+            text = _strip_code_fence(str(resp or ""))
         if len(text.strip()) < 200:
             issues = [{"severity": "P0", "type": "empty_output", "msg": "模型输出为空/过短"}]
-        else:
-            issues, passed = gate_section(proj, contract, sec, text)
-            if passed or accept:
+            attempts += 1
+            if attempts > retry:
                 break
+            continue
+        issues, passed = gate_section(proj, contract, sec, text)
+        if passed or accept:
+            break
+        # ── 分级处理 ──
+        p0p1 = [i for i in issues if i["severity"] in ("P0", "P1")]
+        mech_p0p1 = [i for i in p0p1 if i.get("type") in _MECH_TYPES]
+        if mech_p0p1 and attempts == 0:
+            # L0: 机械类违规 → 本地规则修复, 0 token
+            try:
+                import toolbox
+                fixed = toolbox.mechanical_fix(text)
+                if fixed and fixed != text:
+                    text = fixed
+                    issues, passed = gate_section(proj, contract, sec, text)
+                    if passed:
+                        break
+            except Exception:
+                pass
+            attempts += 1
+            if attempts > retry:
+                break
+            continue
+        # L1: 局部违规 → 定点修补 (~1/10 token)
+        if attempts <= l1_budget:
+            patched, ok_patch = _l1_patch(proj, contract, sec, text, issues)
+            if ok_patch and patched != text:
+                text = patched
+                attempts += 1
+                continue
+        # L2: 结构性/升级 → 整段重写, prompt 恒定（失败清单作独立修正指令, 不累积）
         attempts += 1
-        if attempts <= retry:
+        if attempts <= retry + l1_budget:
+            prompt = re.sub(r"## 上一轮未通过门禁.*$", "", prompt, flags=re.S).rstrip()
             prompt += ("\n\n## 上一轮未通过门禁，请修正后重写本节（保留正确部分）：\n- "
-                       + "\n- ".join(i["msg"] for i in issues))
+                       + "\n- ".join(i["msg"] for i in p0p1))
 
     accepted = accept or not any(i["severity"] in ("P0", "P1") for i in issues)
     fname = f"{sid}-{re.sub(r'[^A-Za-z0-9]+', '-', sec['title']).strip('-')[:40].lower()}.md"
     if accepted:
         f = _paths(proj)["sections"] / fname
         f.write_text(text, encoding="utf-8")
-    st.setdefault("sections", {})[sid] = {
+    entry = {
         "status": "done" if accepted else "failed",
         "file": fname if accepted else "",
         "attempts": attempts + 1,
         "issues": issues,
         "ts": _now(),
     }
+    if accepted and accept_reason:
+        entry["bypassed"] = True
+        entry["reason"] = accept_reason
+    st.setdefault("sections", {})[sid] = entry
     save_gen_state(proj, st)
     append_log(proj, f"gen-section {sid}: {'accepted' if accepted else 'FAILED'} (尝试 {attempts + 1} 次; 问题 {len(issues)})")
     return {"ok": accepted, "msg": f"{sid} {'已接受 → ' + fname if accepted else '未通过门禁'}",
@@ -866,6 +991,24 @@ def gen_delegate(proj, timeout=1800):
     except Exception as e:
         return {"ok": False, "msg": f"委托失败: {e}"}
     text = str((result or {}).get("text", "")).strip()
-    append_log(proj, f"gen-delegate: 已委托 DSH Agent（timeout={timeout}s）")
+    # 方案 C: 校验 DSH 会话工具调用——是否真的读过技能/跑过引擎命令
+    tool_calls = (result or {}).get("tool_calls") or []
+    skill_engagements = [tc for tc in tool_calls
+                         if str(tc.get("tool", "")).lower() in ("skill", "read_skill", "dsh-tool-skill",
+                                                                "search_skills", "bash", "shell")
+                         and "SKILL.md" in str(tc.get("result_preview", ""))]
+    engine_calls = [tc for tc in tool_calls
+                    if str(tc.get("tool", "")).lower() in ("bash", "shell")
+                    and ("wb.py" in str(tc.get("result_preview", "")) or "generate" in str(tc.get("result_preview", "")))]
+    status_flags = []
+    if not skill_engagements:
+        status_flags.append("技能阅读未确认（DSH 会话工具调用中未见 read_skill/含 SKILL.md 的命令）")
+    if not engine_calls:
+        status_flags.append("引擎命令未确认（未见 wb.py/generate 执行）")
+    append_log(proj, f"gen-delegate: 已委托 DSH Agent（timeout={timeout}s; 工具调用 {len(tool_calls)} 次）")
     return {"ok": True, "msg": "已委托 DSH Agent 执行分批生成编排",
-            "text": text[:3000] if text else "（Agent 未返回文本，请用 generate status 查看进度）"}
+            "text": text[:3000] if text else "（Agent 未返回文本，请用 generate status 查看进度）",
+            "tool_calls": len(tool_calls),
+            "skill_engagements": len(skill_engagements),
+            "engine_calls": len(engine_calls),
+            "warnings": status_flags}

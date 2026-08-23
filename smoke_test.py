@@ -517,6 +517,37 @@ def test_anova_table():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+
+def test_staged_gen_gates():
+    print("[12] staged_gen 段级门禁五件套 + --accept 收死")
+    sys.path.insert(0, str(BASE))
+    import staged_gen as sg
+    C = {"sections": [{"sid": "S1", "title": "Genetic Improvement", "budget": 300}],
+         "citations": {"ref1": ["S1"]}, "locked": True}
+    S = C["sections"][0]
+    # 正常段通过（word_budget 为 P2 观察, 不阻断）
+    good = "Genetic improvement of strains has been a central goal. (1) "
+    issues, passed = sg.gate_section(None, C, S, good)
+    check("门禁正常段通过", passed)
+    # 引用密度 >8 触发 P2
+    dense = "Genetic improvement. (1) (1) (1) (1) (1) (1) (1) (1) (1) (1) " + "word " * 100
+    issues, _ = sg.gate_section(None, C, S, dense)
+    check("引用密度>8 触发 P2", any(i["type"] == "citation_density" for i in issues))
+    # 引文越界 P1 幻觉拦截
+    bad = "Genetic improvement has been reported. (99) " + "word " * 80
+    issues, _ = sg.gate_section(None, C, S, bad)
+    check("引文越界 P1 幻觉拦截", any(i["type"] == "citation_out_of_pool" for i in issues))
+    # 两段首句无主题词 → P2
+    no_topic = "It has long been observed that temperature affects growth. \n\nSeveral factors matter. \n"
+    issues, _ = sg.gate_section(None, C, S, no_topic)
+    check("两段首句无主题词触发 P2", any(i["type"] == "topic_sentence" for i in issues))
+    # --accept 收死: 不带 --reason 时 wb.py 应拒绝
+    import subprocess
+    r = subprocess.run([PY, "wb.py", "generate", "--help"], capture_output=True, text=True,
+                       encoding="utf-8", cwd=str(BASE))
+    check("generate --help 含 --reason 参数", "--reason" in r.stdout)
+
+
 def main():
     print("Paper Workbench Smoke Test")
     print("=" * 40)
@@ -537,6 +568,7 @@ def main():
     test_import_pdf()
     test_used_refs()
     test_anova_table()
+    test_staged_gen_gates()
     test_mcp_server()
     test_web_server()
     print("=" * 40)

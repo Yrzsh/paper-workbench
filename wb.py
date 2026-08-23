@@ -1205,7 +1205,11 @@ def cmd_generate(args):
         if not args.sid:
             print("✗ section 需要 --sid（如 --sid S1）")
             sys.exit(1)
-        r = sg.gen_section(proj, args.sid, dry_run=args.dry_run, accept=args.accept, retry=args.retry)
+        if args.accept and not getattr(args, "reason", None):
+            print("✗ --accept 必须带 --reason（说明为何跳过门禁, 理由会写入 gen_state 与台账）")
+            sys.exit(1)
+        r = sg.gen_section(proj, args.sid, dry_run=args.dry_run, accept=args.accept, retry=args.retry,
+                           accept_reason=getattr(args, "reason", None))
         if r.get("prompt"):
             print(r["prompt"])
             return
@@ -1313,7 +1317,8 @@ def main():
     p.add_argument("--sid", default=None, help="section 动作的段号(如 S1)")
     p.add_argument("--ai", action="store_true", help="contract: 委托 AI 起草")
     p.add_argument("--dry-run", action="store_true", help="section: 只输出 prompt 不调模型")
-    p.add_argument("--accept", action="store_true", help="section: 跳过门禁接受")
+    p.add_argument("--accept", action="store_true", help="section: 跳过门禁接受（须带 --reason）")
+    p.add_argument("--reason", default=None, help="section --accept 的理由（写入 gen_state/台账）")
     p.add_argument("--retry", type=int, default=1, help="门禁失败重试次数")
     p.add_argument("--force", action="store_true", help="init: 重置")
     p.add_argument("--tid", default=None, help="tables: 表格编号(如 \"Table 1\")")
