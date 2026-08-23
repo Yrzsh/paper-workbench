@@ -1351,6 +1351,14 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json(400, {"error": f"保存失败: {e}"})
             return self._send_json(200, {"ok": True, "rel": rel, "size": len(raw)})
+        if url.path == "/api/figure/render":
+            try:
+                sys.path.insert(0, str(_engine_root()))
+                import figure_router
+                r = figure_router.route(body)
+                return self._send_json(200 if r.get("ok") else 400, r)
+            except Exception as e:
+                return self._send_json(400, {"ok": False, "error": str(e)})
         if url.path == "/api/gen/action":
             proj = (body.get("proj") or "").strip()
             action = (body.get("action") or "").strip()

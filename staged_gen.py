@@ -794,6 +794,19 @@ def gen_status_detail(proj):
     return base
 
 
+def _delegate_stage_skills(stage="draft"):
+    """改造四：委托指令附阶段建议技能（复用 ai_client 的阶段映射，失败回退静态清单）。"""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "web"))
+        import ai_client
+        names = [n for n, _ in ai_client.get_stage_skills(stage)]
+        if names:
+            return names
+    except Exception:
+        pass
+    return ["write-scientific-manuscript", "scientific-writing", "paper-figure-routing", "figure-origin"]
+
+
 def gen_delegate(proj, timeout=1800):
     """把 S0→S8 编排委托给 DSH Agent（paper-staged-gen 技能）。
 
@@ -809,6 +822,8 @@ def gen_delegate(proj, timeout=1800):
     pending = [r["sid"] for r in st["rows"] if r["status"] != "done"]
     lines = [
         "请使用 paper-staged-gen 技能，为下面的论文项目执行/续跑分批生成管线。严格遵守技能纪律：契约未锁定不得写正文；引文只用分配池内编号；表格只产数据走程序化渲染；摘要后置。",
+        "阶段建议技能（按需阅读 ~/.dsh/skills/<名称>/SKILL.md 并遵循）：" + "、".join(_delegate_stage_skills()),
+        "图表需求一律经 figure_router.py 路由（决策见 paper-figure-routing 技能）：数据图→matplotlib/NPG；示意图→PPT 路由(存档源 PPTX)；Origin 风格→figure_origin。",
         "",
         f"项目目录: {proj}",
         f'引擎命令: python "{engine}" generate <action> --dir "{proj}" ...',

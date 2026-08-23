@@ -46,3 +46,8 @@
 - **示意图/流程图/路线图** → **PPT 绘图路由** `figure_pptx.py`（python-pptx 绘制 → PowerPoint COM 导出 300dpi+ PNG；源 PPTX 存档可二次编辑）。开源依据：python-pptx（MIT，PyPI）+ 本机 PowerPoint。
 - **要 Origin 风格的数据图** → `figure_origin.py`（Origin COM）
 - 配色禁用默认 matplotlib 蓝/橙；统一走 figure_styles 色板。
+
+### 绘图路由执行层（2026-08-23 改造）
+- 三条路径统一经 `figure_router.py` 分发（CLI `--json spec.json` / Web `POST /api/figure/render`），决策规则见 `paper-figure-routing` 技能。
+- 技能注入改为阶段感知（ai_client.get_stage_skills）：draft 注入写作+绘图路由技能，review 注入审稿/润色/核验技能，均附一句话描述。
+- DSH 委托（generate delegate）指令自动附阶段建议技能清单。

@@ -352,6 +352,47 @@ def get_enabled_skill_names(limit=40):
     return names[:limit]
 
 
+# ── 阶段→技能白名单（2026-08-23 改造一：替代字母序前 40 的盲注入） ──
+STAGE_SKILLS = {
+    "research": ["academic-researcher", "nature-academic-search", "nature-downloader"],
+    "journal": ["add-venue-profile", "tailor-to-venue"],
+    "framework": ["write-scientific-manuscript", "scientific-writing", "paper-staged-gen"],
+    "draft": ["write-scientific-manuscript", "scientific-writing", "nature-writing",
+              "paper-figure-routing", "figure-origin"],
+    "review": ["nature-reviewer", "simulate-reviewers", "nature-polishing", "polish-prose",
+               "verify-citations", "nature-ref-verifier", "check-originality",
+               "stats-reporting-audit"],
+    "submit": ["sci-submission", "tailor-to-venue", "submission-audit"],
+}
+
+
+def _skill_description(name, limit=120):
+    """解析技能 SKILL.md frontmatter 的 description（一句话,截断）。失败返回空串。"""
+    p = Path.home() / ".dsh" / "skills" / name / "SKILL.md"
+    try:
+        raw = p.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return ""
+    m = re.search(r"description:\s*(?:>[-|]?\s*\n((?:\s+.*\n?)+)|description:\s*(.+))", raw)
+    if not m:
+        return ""
+    desc = " ".join((m.group(1) or m.group(2) or "").split())
+    return desc[:limit]
+
+
+def get_stage_skills(stage):
+    """返回阶段建议技能 [(名称, 描述)]；技能不存在/被禁用时静默跳过。"""
+    cfg = load_config()
+    disabled = set(cfg.get("skills", {}).get("disabled", []))
+    skills_root = Path.home() / ".dsh" / "skills"
+    out = []
+    for name in STAGE_SKILLS.get(stage, []):
+        if name in disabled or not (skills_root / name / "SKILL.md").exists():
+            continue
+        out.append((name, _skill_description(name)))
+    return out
+
+
 # ── 质量上下文注入：写作准则 + 目标期刊要求 ──────────────────
 # 引擎根目录（workbench/），quality_rules.md 与之同住
 _ENGINE_ROOT = Path(__file__).resolve().parent.parent
@@ -536,10 +577,12 @@ def build_stage_prompt(topic, journal, stage, stage_label, checklist, artifacts,
         lines.append("- 近 5 年文献占比不低于 40%，优先纳入 2022 年及以后的文献。")
         lines.append("- 所有文献必须来自真实检索/DOI 核验，禁止编造；framework/references.md 用 BibTeX 保存。")
 
-    if skill_names:
+    stage_skills = get_stage_skills(stage)
+    if stage_skills:
         lines.append("")
-        lines.append("## 已启用技能(仅作上下文,不要虚构调用结果)")
-        lines.append("、".join(skill_names))
+        lines.append("## 本阶段建议技能（位于 ~/.dsh/skills/<name>/SKILL.md；与当前产物相关时应先阅读并遵循，不适用可跳过）")
+        for nm, desc in stage_skills:
+            lines.append(f"- {nm}" + (f"：{desc}" if desc else ""))
 
     # 注入写作质量准则 + 目标期刊要求（写作/格式/图表达标的关键）
     qc = load_quality_context(project_path)

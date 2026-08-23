@@ -150,6 +150,38 @@ def build_fig3(out_pptx):
     prs.save(out_pptx)
 
 
+# ---------- 通用示意图构建器（figure_router 调用） ----------
+def build_spec(spec, out_pptx):
+    """通用示意图：spec = {
+      "title": 顶部标题条(可选),
+      "boxes": [{"x","y","w","h","text","fill"?,"line"?,"color"?,"size"?,"bold"?}],  # 单位: 英寸
+      "arrows": [{"x1","y1","x2","y2","color"?}],
+      "texts": [{"x","y","w","h","text","size"?,"color"?}],
+      "footer": 底部说明(可选)
+    } 坐标基于 13.333 x 7.5 英寸画布。"""
+    prs, slide = new_prs()
+    if spec.get("title"):
+        add_box(slide, 0.45, 0.35, 12.4, 0.75, spec["title"],
+                fill=NPG["navy"], font_color="FFFFFF", size=15, bold=True)
+    for b in spec.get("boxes", []):
+        add_box(slide, float(b["x"]), float(b["y"]), float(b["w"]), float(b["h"]),
+                b.get("text", ""), fill=b.get("fill"), line=b.get("line"),
+                font_color=b.get("color", "FFFFFF" if b.get("fill") else "333333"),
+                size=float(b.get("size", 13)), bold=bool(b.get("bold", False)))
+    for a in spec.get("arrows", []):
+        add_arrow(slide, float(a["x1"]), float(a["y1"]), float(a["x2"]), float(a["y2"]),
+                  color=a.get("color", "888888"), width=float(a.get("width", 2.0)))
+    for tx in spec.get("texts", []):
+        add_box(slide, float(tx["x"]), float(tx["y"]), float(tx.get("w", 6)), float(tx.get("h", 0.6)),
+                tx.get("text", ""), fill=None, line=None,
+                font_color=tx.get("color", "666666"), size=float(tx.get("size", 11.5)),
+                align=PP_ALIGN.LEFT)
+    if spec.get("footer"):
+        add_box(slide, 0.6, 6.7, 12.15, 0.55, spec["footer"], fill=None, line=None,
+                size=11, font_color="666666", align=PP_ALIGN.LEFT)
+    prs.save(out_pptx)
+
+
 # ---------- PowerPoint COM 导出 PNG ----------
 def export_png(pptx_path, png_path, width_px=4000):
     import pythoncom
@@ -185,6 +217,10 @@ def main():
         build_fig2(str(tmp_pptx))
     elif kind == "fig3":
         build_fig3(str(tmp_pptx))
+    elif kind == "generic":
+        import json as _json
+        spec = _json.loads(Path(sys.argv[3]).read_text(encoding="utf-8")) if len(sys.argv) > 3 else {}
+        build_spec(spec, str(tmp_pptx))
     else:
         print("未知类型:", kind); sys.exit(1)
     export_png(tmp_pptx, out, width_px=int(sys.argv[3]) if len(sys.argv) > 3 else 4000)

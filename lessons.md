@@ -140,3 +140,10 @@
 - Figure 配色统一走 `figure_styles.py`（ggsci NPG 等开源科研色板），禁用 matplotlib 默认色。
 - 示意图/流程图改走 **PPT 绘图路由**（figure_pptx.py：python-pptx 绘制 → PowerPoint COM 导出），
   源 PPTX 存档，导师/用户可直接二次编辑——示意图质量显著高于 matplotlib 手绘。
+
+### 补充（2026-08-23）：技能注入与绘图路由自主决策改造
+- 旧注入形同虚设：只注入字母序前 40 个技能名（全是 aaai/acl/acs），nature-*/scientific-writing 全部缺席，内容不注入。
+- 改造一：阶段→技能白名单 + 名称+描述注入（解析 SKILL.md frontmatter，失败回退仅名称）。断言：draft/review 关键技能 8/8 命中。
+- 改造二：figure_router.py 确定性三路分发（不依赖 AI 判断）；示意图必须存档源 PPTX；Origin 不可达时明确报错建议回退，不静默。
+- 改造三：paper-figure-routing 技能（~/.dsh/skills/）让 DSH Agent 可按 description 自主发现路由决策树。
+- 改造四：gen_delegate 委托指令附阶段建议技能清单（复用阶段映射，失败回退静态清单）。
