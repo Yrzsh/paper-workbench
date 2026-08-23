@@ -74,3 +74,8 @@ _audit_*.ps1
 
 # 临时测试文件
 _stage_*
+
+# === MCP 台账与技能索引缓存（本地运行时数据, 不进 git）===
+data/tool_ledger.jsonl
+data/skill_index.json
+data/_mcp_fig_spec.json

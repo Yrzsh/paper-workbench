@@ -347,6 +347,40 @@ def test_originality_none():
     check("空语料返回 [] 不崩溃", code == 0 and out.strip() == "[]", out[-300:])
 
 
+def test_mcp_server():
+    print("[11] workbench_mcp.py 跨生态 MCP 服务")
+    import asyncio
+    sys.path.insert(0, str(BASE))
+    import workbench_mcp as w
+
+    async def _tools():
+        return await w.mcp.list_tools()
+
+    tools = asyncio.run(_tools())
+    names = {t.name for t in tools}
+    need = {"search_skills", "read_skill", "record_skill_use", "quality_check",
+            "mechanical_fix", "figure_render", "export_docx", "process_audit"}
+    check("MCP 工具注册 >=13 且核心工具齐全", len(tools) >= 13 and need <= names,
+          f"got={len(tools)} missing={need - names}")
+
+    async def _search():
+        return await w.mcp.call_tool("search_skills", {"query": "润色", "limit": 5})
+
+    try:
+        res = asyncio.run(_search())
+        if isinstance(res, tuple):
+            res = res[0]
+        payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
+        hits = {m["name"] for m in payload.get("matches", [])}
+        check("search_skills 中文「润色」命中润色技能",
+              {"nature-polishing", "polish-prose"} & hits, f"hits={sorted(hits)[:6]}")
+    except Exception as e:
+        check("search_skills 中文「润色」命中润色技能", False, repr(e)[:200])
+    finally:
+        # 清理模块, 避免影响后续测试
+        sys.modules.pop("workbench_mcp", None)
+
+
 def test_web_server():
     print("[8] web/server.py 启动 + /api/dashboard")
     # 系统分配空闲端口: 固定端口会被中断会话遗留的孤儿服务占用,
@@ -463,6 +497,7 @@ def main():
     test_import_pdf()
     test_used_refs()
     test_anova_table()
+    test_mcp_server()
     test_web_server()
     print("=" * 40)
     print(f"PASS: {PASS}  FAIL: {FAIL}")

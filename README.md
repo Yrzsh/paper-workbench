@@ -22,11 +22,31 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 - figure_styles.py — 统一科研配色（ggsci NPG/AAAS、Okabe-Ito、Paul Tol）与 matplotlib 出版级预设
 - templates/ — 6 阶段产物模板(21 个,含 article/review/thesis 类型变体与 CSL 样式)
 - checklists/ — 6 阶段检查清单(review 阶段含审查流水线 8 步)
+- workbench_mcp.py — **跨生态 MCP 服务**(stdio):任何支持 MCP 的 agent(Claude Code/Cursor/Codex/Qoder/TRAE/DSH)注册后可自主调用全部工作台工具与 500+ 学术技能;所有工具调用写入 data/tool_ledger.jsonl 台账,process_audit 比对产物修改时间暴露"绕过工具链的直接修改"
+- register_mcp.py — 一键注册/注销 paper-workbench MCP 到本机各 agent 生态(Qoder/Cursor/Codex 自动写入,Claude Code/TRAE 打印配置片段)
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
   - server.py — HTTP 服务(默认 8123)
   - index.html — 桌面风格前端
   - charts.py — 数据图表(matplotlib PNG,缺失自动 SVG)
   - ai_client.py — OpenAI 兼容 API 客户端
+
+## 跨生态 MCP 服务(任何 agent 自主调用, 2026-08-23)
+
+工作台核心能力与 ~/.dsh/skills 下 500+ 学术技能已封装为标准 MCP 服务,
+不再绑定 DSH 委托管道——任何 agent 注册后即可:
+
+    # 一键注册(Qoder/Cursor/Codex 自动写入配置; Claude Code/TRAE 打印片段)
+    python register_mcp.py
+
+核心工具:`search_skills`(按任务搜技能,中文 query 亦可)/`read_skill`/`record_skill_use`
+/`quality_check`/`mechanical_fix`/`used_refs`/`lang_check`/`figure_render`(三路绘图路由)
+/`export_docx`/`process_audit`/`ledger_query`/`list_projects`/`project_status`。
+
+**防"阳奉阴违"机制**:所有工具调用记录台账(data/tool_ledger.jsonl);
+`process_audit` 比对稿件修改时间与台账——修改晚于最近 quality_check 判
+P1(unverified_edit),晚于一切后处理工具判 P0(bypassed_toolchain),
+近 7 天活跃修改但零技能登记判 P2(no_skill_engagement)。工具纪律详见
+~/.dsh/skills/paper-workbench/SKILL.md「工具纪律」节。
 
 ## 快速开始
 

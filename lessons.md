@@ -157,3 +157,12 @@
 - **审稿意见 → 工作台检查的正向转化**：新增 species_italics_consistency（同一学名斜体/正体并存, 只报并存避免把普通短语误判为学名）、empty_citation、citation_first_appearance_order（P2 观察）、manuscript_ref_list_sync（稿内自洽, 与池层互补）。回归：HS 82 分 0 P1, A. niger 91 分无回归。
 - **Crossref 批量补全要过三道闸**：.s001 补充材料 DOI 陷阱（再次命中×2）; 作者名脏数据（全大写姓氏/声调符号/family-given 颠倒）; 缩写格式统一（'X. Y.'→'XY', 与稿件既有 NLM 风格一致）。自动应用后必须逐条抽查。
 - **精简纪律执行**：21 个已完成使命的一次性脚本归档 scripts/_archive/（保留 9 个 AGENTS.md 引用的参数化脚本）; 删除可再生测试产物（data/charts+tables 20 个）、零引用的 web/autotest.html 与孤儿模板 cn-refs.md/figures-review.md; origin_mcp_server.py 因 DSH 正在运行（MCP 已注册）保留。删除前全部经 grep 引用核查, git 即备份。
+
+
+## 2026-08-23（二）跨生态 MCP 化：工作台成为所有 agent 的公共设施
+- **需求本质**：用户要求任何 agent 写作时都能自主调用全部技能与工具, 且不许"阳奉阴违"（自己手写一遍骗过质量门禁）。两个子问题：可发现性（agent 怎么知道有什么技能/工具）与可验证性（怎么证明真用了）。
+- **方案：统一 MCP 服务**（workbench_mcp.py, FastMCP stdio, 13 个工具）。MCP 是协议级强制——agent 要结果就必须真发起 tool call, server 端执行并留痕, 这是"防阳奉阴违"的机制基础; 且 Claude Code/Cursor/Codex/Qoder/TRAE/DSH 全支持。register_mcp.py 一键注册（Qoder/Cursor/Codex 自动写配置, 与 origin-figure 并存不冲突）。
+- **技能自主选择链**：search_skills（中文任务词→英文关键词扩展, 索引 ~/.dsh/skills 全部 534 个技能的 frontmatter, 按 mtime 失效缓存）→ read_skill（读全文自动记台账）→ record_skill_use（登记）。实测「润色」精准命中 polish-prose/nature-polishing/scientific-prose-style。
+- **过程审计三规则**（process_audit, 产物 mtime vs 台账）：修改晚于最近 quality_check → P1 unverified_edit; 晚于一切后处理工具 → P0 bypassed_toolchain; 近 7 天活跃修改但零技能登记 → P2 no_skill_engagement。实测：模拟绕过被正确判 suspect+P0。口径原则：不禁止 agent 写字（LLM 生成本来就是它的工作）, 只强制关键处理链（门禁复检/机械修复/图表/导出/技能登记）走工具留痕。
+- **FastMCP 坑**：call_tool 返回形态不稳定（list[TextContent] 或 (content, structured) 元组）, 消费端要两种都兼容; @mcp.tool() 装饰后无 .fn 属性, 测试走 mcp.call_tool 异步路径; stdio 模式下 stdout 属于协议, 模块级 stderr 包装后测试脚本不可再包（asyncio 关闭时 I/O closed file 崩溃）。
+- **冒烟 28/28**：新增 [11] MCP 端到端断言（工具注册数 + 中文技能搜索命中）。台账/索引缓存进 .gitignore（本地运行时数据）。
