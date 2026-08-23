@@ -18,6 +18,7 @@
 """
 import json
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -348,25 +349,38 @@ def test_originality_none():
 
 def test_web_server():
     print("[8] web/server.py 启动 + /api/dashboard")
-    port = 8199
+    # 系统分配空闲端口: 固定端口会被中断会话遗留的孤儿服务占用,
+    # 新服务因 _port_serving 防双实例保护立即退出, 造成误判
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
     proc = subprocess.Popen(
         [PY, str(BASE / "web" / "server.py"), str(port)],
         cwd=str(BASE / "web"),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
+    detail = ""
     try:
         ok = False
-        for _ in range(40):
+        deadline = time.time() + 60
+        while time.time() < deadline:
             if proc.poll() is not None:
+                try:
+                    detail = "进程提前退出: " + proc.stdout.read().decode("utf-8", errors="replace")[-300:]
+                except Exception:
+                    detail = "进程提前退出"
                 break
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/dashboard", timeout=1) as r:
+                # dashboard 首次计算需秒级: 必须长超时低频探测。
+                # 短超时高频轮询会让 ThreadingHTTPServer 堆积被放弃的请求,
+                # 越轮询越慢, 稳定失败(2026-08-23 实证)
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/dashboard", timeout=15) as r:
                     ok = r.status == 200
                     break
             except Exception:
-                time.sleep(0.25)
-        check("/api/dashboard 返回 200", ok)
+                time.sleep(1)
+        check("/api/dashboard 返回 200", ok, detail)
     finally:
         proc.terminate()
         try:

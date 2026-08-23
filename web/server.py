@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import uuid
@@ -255,8 +256,30 @@ def project_health(proj):
     return issues
 
 
-def dashboard_data():
-    """聚合所有项目进度，供总览面板使用。"""
+_DASH_TTL = 30.0
+_dash_cache = {"t": 0.0, "data": None}
+_dash_lock = threading.Lock()
+
+
+def dashboard_data(force=False):
+    """聚合所有项目进度，供总览面板使用。
+
+    每次全量计算需对每个项目跑 quality_check(秒级, 随项目数线性增长),
+    故加 TTL 缓存; 锁保证并发冷请求只计算一次、其余复用结果,
+    避免高频短超时轮询把 ThreadingHTTPServer 拖入请求堆积雪崩。
+    ?refresh=1 强制刷新。"""
+    with _dash_lock:
+        now = time.time()
+        if (not force and _dash_cache["data"] is not None
+                and now - _dash_cache["t"] < _DASH_TTL):
+            return _dash_cache["data"]
+        data = _compute_dashboard_data()
+        _dash_cache["t"] = now
+        _dash_cache["data"] = data
+        return data
+
+
+def _compute_dashboard_data():
     try:
         import toolbox
     except Exception:
@@ -632,7 +655,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/projects":
             return self._send_json(200, list_projects())
         if path == "/api/dashboard":
-            return self._send_json(200, {"projects": dashboard_data()})
+            force = qs.get("refresh", [""])[0] in ("1", "true")
+            return self._send_json(200, {"projects": dashboard_data(force=force)})
         if path == "/api/state":
             proj = qs.get("proj", [""])[0]
             data = load_state_detail(proj)
