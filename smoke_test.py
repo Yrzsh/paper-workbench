@@ -380,9 +380,7 @@ def test_mcp_server():
     # 新增: 全量 27 工具注册
     names = {t.name for t in tools}
     extra = {"literature_search", "web_search", "web_extract", "build_references",
-             "fetch_doi", "cn2bib", "fix_references", "writing_brief",
-             "audit_statistics", "data_stats", "ai_screen", "humanize",
-             "originality", "import_document"}
+             "fetch_doi", "writing_brief", "originality", "import_document"}
     check("MCP 扩展工具齐全(14 新增)", extra <= names, f"missing={extra - names}")
 
     # 新增: literature_search 真实返回文献
@@ -400,22 +398,6 @@ def test_mcp_server():
             it.get("doi") or it.get("title") for it in items), f"n={len(items)}")
     except Exception as e:
         check("literature_search 真实返回文献(含 DOI)", False, repr(e)[:200])
-
-    # 新增: data_stats 正确统计
-    async def _ds():
-        return await w.mcp.call_tool("data_stats",
-                                     {"content": "group,val\na,1\na,2\na,3\nb,10\nb,11\nb,12\n"})
-
-    try:
-        res = asyncio.run(_ds())
-        if isinstance(res, tuple):
-            res = res[0]
-        payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
-        stats = (payload.get("result") or {}).get("stats", {}).get("val", {})
-        check("data_stats 统计正确(n=6/mean=6.5)", stats.get("count") == 6 and stats.get("mean") == 6.5,
-              json.dumps(stats)[:120])
-    except Exception as e:
-        check("data_stats 统计正确(n=6/mean=6.5)", False, repr(e)[:200])
 
     # 清理模块
     sys.modules.pop("workbench_mcp", None)

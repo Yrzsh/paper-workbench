@@ -14,8 +14,6 @@
   质量与后处理（强制走工具的关键环节）
     - quality_check      质量门禁（P0/P1/P2 + 分数 + 问题清单）
     - mechanical_fix     机械错误自动修复（空引用/连标点/格式）
-    - used_refs          正文引用反推（未引用文献收窄）
-    - lang_check         语言检查（信息性报告）
   图表与导出
     - figure_render      三路绘图路由（data→matplotlib/NPG; schematic→PPT; origin）
     - export_docx        Word 导出（TNR 模板 + 图片内嵌）
@@ -25,21 +23,15 @@
     - web_extract         AnySearch 抓取 URL 全文
     - build_references    检索生成/合并参考文献 BibTeX（可写项目池）
     - fetch_doi           DOI → 元数据（核验/补全）
-    - cn2bib              CNKI 中文题录 → BibTeX
-    - fix_references      Crossref 标题反查修复作者/DOI
-  写作规范与自查
+  写作规范
     - writing_brief       项目/阶段写作规范 brief（句子/引用/主线纪律）
-    - audit_statistics    统计报告审计（均值缺 SD / p 值缺方法）
-    - data_stats          CSV 数值列画像
-  去 AI 味与诚信
-    - ai_screen / humanize / originality
+  诚信
+    - originality         本地原创性/重复度检查
   导入
     - import_document     pdf/docx → 规范化 Markdown
   过程审计（防绕过）
     - process_audit      产物修改时间 vs 台账工具调用记录比对
     - ledger_query       查询台账
-  项目导航
-    - list_projects / project_status / next_action
 
 注册（任一 agent 的 MCP 配置，command 用本机 python 绝对路径）：
   { "mcpServers": { "paper-workbench": {
@@ -331,35 +323,6 @@ def mechanical_fix(file: str, dry_run: bool = False) -> str:
 
 
 @mcp.tool()
-def used_refs(project: str, write: bool = False) -> str:
-    """正文引用反推：统计 framework/references.md 中哪些文献被正文引用。
-
-    write=True 时把结果写入 manuscript/refs_used.md。终稿阶段用于收窄文献池。"""
-    t0 = time.time()
-    proj = Path(project)
-    args = ["toolbox.py", "used-refs", str(proj)] + (["--write"] if write else [])
-    code, out = _run_cli(args, timeout=120)
-    _ledger_append({"tool": "used_refs", "project": str(proj), "write": write,
-                    "ok": code == 0, "ms": int((time.time() - t0) * 1000)})
-    return _ok({"ok": code == 0, "output": out[-3000:]})
-
-
-@mcp.tool()
-def lang_check(file: str) -> str:
-    """语言检查（拼写/语法, 信息性报告不进门禁）。"""
-    t0 = time.time()
-    p = Path(file)
-    if not p.exists():
-        return _ok({"ok": False, "error": f"文件不存在: {file}"})
-    code, out = _run_cli(["lang_check.py", str(p)], timeout=300)
-    _ledger_append({"tool": "lang_check", "file": str(p), "ok": code == 0,
-                    "ms": int((time.time() - t0) * 1000)})
-    return _ok({"ok": code == 0, "output": out[-4000:]})
-
-
-# ─────────────────────────── 图表与导出 ───────────────────────────
-
-@mcp.tool()
 def figure_render(spec_json: str) -> str:
     """三路绘图路由（确定性分发, 不依赖 AI 判断）。
 
@@ -586,62 +549,6 @@ def fetch_doi(doi: str) -> str:
 
 
 @mcp.tool()
-def cn2bib(text: str) -> str:
-    """把 CNKI 导出的中文题录（GB/T 7714 格式）解析为 BibTeX。
-
-    中文文献/学位论文/专利条目场景（如中国被毛孢 Hirsutella 综述）。"""
-    t0 = time.time()
-    try:
-        import toolbox
-        res = toolbox.cn2bib(text)
-        _ledger_append({"tool": "cn2bib", "ok": True, "ms": int((time.time() - t0) * 1000)})
-        return _ok({"ok": True, "result": res})
-    except Exception as e:
-        _ledger_append({"tool": "cn2bib", "ok": False})
-        return _ok({"ok": False, "error": str(e)})
-
-
-@mcp.tool()
-def fix_references(bib_text: str, dry_run: bool = False) -> str:
-    """参考文献核验+标题反查修复（Crossref）。补全作者、DOI，修复 .s001 等元数据问题。
-
-    用 refs_pipeline 引擎。dry_run=True 只报告不应用。"""
-    t0 = time.time()
-    import tempfile
-    try:
-        import refs_pipeline as rp
-        with tempfile.NamedTemporaryFile("w", suffix=".bib", delete=False,
-                                         encoding="utf-8", dir=str(WB / "data")) as f:
-            f.write(bib_text)
-            tmp = f.name
-        try:
-            entries = rp.parse_entries(rp.extract_bibtex(bib_text))
-            if not dry_run:
-                plan = rp.build_fix_plan(entries, max_lookups=min(60, len(entries) + 20))
-                new_bib, applied = rp.apply_plan(bib_text, plan)
-                result = {"ok": True, "dry_run": False, "applied": len(applied),
-                          "fixes": applied[:20], "bibtex": new_bib}
-            else:
-                plan = rp.build_fix_plan(entries, max_lookups=min(60, len(entries) + 20))
-                result = {"ok": True, "dry_run": True, "planned": len(plan),
-                          "plan": [{"doi": p.get("doi"), "problem": p.get("problem", "")[:80]}
-                                   for p in plan[:30]]}
-            _ledger_append({"tool": "fix_references", "ok": True,
-                            "ms": int((time.time() - t0) * 1000)})
-            return _ok(result)
-        finally:
-            try:
-                Path(tmp).unlink()
-            except Exception:
-                pass
-    except Exception as e:
-        _ledger_append({"tool": "fix_references", "ok": False})
-        return _ok({"ok": False, "error": str(e)})
-
-
-# ─────────────────────────── 写作规范与自查 ───────────────────────────
-
-@mcp.tool()
 def writing_brief(project: str, stage: str = "draft") -> str:
     """获取当前项目/阶段的写作规范 brief（句子纪律/引用纪律/主线锚定/字数预算）。
 
@@ -679,71 +586,6 @@ def writing_brief(project: str, stage: str = "draft") -> str:
     except Exception as e:
         _ledger_append({"tool": "writing_brief", "project": str(proj), "ok": False})
         return _ok({"ok": False, "error": str(e)})
-
-
-@mcp.tool()
-def audit_statistics(content: str) -> str:
-    """审计稿件文本的统计报告：均值缺 SD、p 值缺检验方法。返回问题行号与描述。"""
-    t0 = time.time()
-    try:
-        import toolbox
-        res = toolbox.audit_stats(content)
-        _ledger_append({"tool": "audit_statistics", "ok": True,
-                        "ms": int((time.time() - t0) * 1000)})
-        return _ok({"ok": True, "issues": res})
-    except Exception as e:
-        _ledger_append({"tool": "audit_statistics", "ok": False})
-        return _ok({"ok": False, "error": str(e)})
-
-
-@mcp.tool()
-def data_stats(content: str) -> str:
-    """统计 CSV 数据各数值列的 n/均值/最小/最大/标准差。用于快速了解实验数据。"""
-    t0 = time.time()
-    try:
-        import toolbox
-        res = toolbox.stats_csv(content)
-        _ledger_append({"tool": "data_stats", "ok": True,
-                        "ms": int((time.time() - t0) * 1000)})
-        return _ok({"ok": True, "result": res})
-    except Exception as e:
-        _ledger_append({"tool": "data_stats", "ok": False})
-        return _ok({"ok": False, "error": str(e)})
-
-
-# ─────────────────────────── 去 AI 味与诚信 ───────────────────────────
-
-@mcp.tool()
-def ai_screen(content: str) -> str:
-    """AI 痕迹预筛查（统计红旗, 非最终裁决）。"""
-
-    t0 = time.time()
-    try:
-        import ai_screen as _as
-        res = _as.ai_screen(content)
-        _ledger_append({"tool": "ai_screen", "ok": True, "ms": int((time.time() - t0) * 1000)})
-        return _ok({"ok": True, "result": res})
-    except Exception as e:
-        _ledger_append({"tool": "ai_screen", "ok": False})
-        return _ok({"ok": False, "error": str(e)})
-
-
-@mcp.tool()
-def humanize(content: str, lang: str = "zh") -> str:
-    """AI 味/人性化多维检测（句式模板/机械重复/过度对称等）。
-
-    lang=zh 中文稿 / en 英文稿。信息性报告, 辅助 polish-prose 等技能。"""
-    t0 = time.time()
-    try:
-        import toolbox
-        res = toolbox.humanize_check(content, lang=lang)
-        _ledger_append({"tool": "humanize", "lang": lang, "ok": True,
-                        "ms": int((time.time() - t0) * 1000)})
-        return _ok({"ok": True, "result": res})
-    except Exception as e:
-        _ledger_append({"tool": "humanize", "ok": False})
-        return _ok({"ok": False, "error": str(e)})
-
 
 @mcp.tool()
 def originality(content: str, corpus_dir: str = "") -> str:
@@ -783,40 +625,3 @@ def import_document(file: str, kind: str = "") -> str:
 
 
 # ─────────────────────────── 项目导航 ───────────────────────────
-# ─────────────────────────── 项目导航 ───────────────────────────
-
-@mcp.tool()
-def list_projects() -> str:
-    """列出所有论文工作台项目（含阶段与质量分摘要）。"""
-    t0 = time.time()
-    out = []
-    if PAPERS.exists():
-        for d in sorted(PAPERS.iterdir()):
-            if d.is_dir() and (d / "state.json").exists():
-                try:
-                    st = json.loads((d / "state.json").read_text(encoding="utf-8"))
-                    out.append({"path": str(d), "topic": st.get("topic", ""),
-                                "stage": st.get("stage", ""), "type": st.get("type", "")})
-                except Exception:
-                    out.append({"path": str(d), "topic": "?", "stage": "?", "type": "?"})
-    _ledger_append({"tool": "list_projects", "ok": True, "count": len(out),
-                    "ms": int((time.time() - t0) * 1000)})
-    return _ok({"ok": True, "projects": out})
-
-
-@mcp.tool()
-def project_status(project: str) -> str:
-    """查看项目阶段/检查点状态与下一步建议。"""
-    t0 = time.time()
-    proj = Path(project)
-    if not (proj / "state.json").exists():
-        return _ok({"ok": False, "error": f"非工作台项目: {project}"})
-    code, status = _run_cli(["wb.py", "status", "--dir", str(proj)], timeout=60)
-    code2, nxt = _run_cli(["wb.py", "next", "--dir", str(proj)], timeout=60)
-    _ledger_append({"tool": "project_status", "project": str(proj), "ok": code == 0,
-                    "ms": int((time.time() - t0) * 1000)})
-    return _ok({"ok": code == 0, "status": status[-2500:], "next": nxt[-1200:]})
-
-
-if __name__ == "__main__":
-    mcp.run()
