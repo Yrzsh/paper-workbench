@@ -1,0 +1,17 @@
+{
+  "ai": {
+    "base_url": "https://api.deepseek.com/v1",
+    "api_key": "",
+    "model": "deepseek-chat",
+    "temperature": 0.7,
+    "tier": "flash",
+    "use_dsh_delegate": true,
+    "dsh_delegate_timeout": 600
+  },
+  "skills": {
+    "disabled": []
+  },
+  "project_roots": [
+    "~/papers"
+  ]
+}
