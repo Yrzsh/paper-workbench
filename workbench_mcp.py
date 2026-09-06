@@ -56,7 +56,15 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="repla
 
 WB = Path(__file__).resolve().parent
 PAPERS = Path.home() / ".dsh" / "papers"
-SKILLS_ROOT = Path.home() / ".dsh" / "skills"
+# 技能根目录（2026-09-06）：~/.dsh/skills 已被用户整合删除，核心学术技能迁至
+# ~/.zcode/skills（nature-* / paper-spine / lit-review / journal-adapt 等 8 个），
+# 引擎自带 skills/ 三件保留。多根索引：不存在的根自动跳过。
+SKILLS_ROOTS = tuple(
+    r for r in (
+        Path.home() / ".zcode" / "skills",   # ZCode 技能库（现主力）
+        Path.home() / ".dsh" / "skills",     # DSH 技能库（如恢复可自动纳回）
+        WB / "skills",                        # 引擎自带（paper-staged-gen 等）
+    ) if r.exists())
 LEDGER = WB / "data" / "tool_ledger.jsonl"
 SKILL_INDEX = WB / "data" / "skill_index.json"
 PY = sys.executable  # server 由哪个解释器拉起, 子进程就用同一个
@@ -138,7 +146,7 @@ _TASK_ZH_EN = {
 
 def _skill_dirs():
     out = []
-    for root in (SKILLS_ROOT,):
+    for root in SKILLS_ROOTS:
         if root.exists():
             out.extend(d for d in root.iterdir() if d.is_dir())
     return out
@@ -237,7 +245,7 @@ def read_skill(name: str) -> str:
     agent 决定使用某技能后必须先读全文，按技能协议执行。"""
     t0 = time.time()
     name = re.sub(r"[^a-zA-Z0-9_-]", "", name)
-    for root in (SKILLS_ROOT,):
+    for root in SKILLS_ROOTS:
         d = root / name
         md = d / "SKILL.md"
         if md.exists():

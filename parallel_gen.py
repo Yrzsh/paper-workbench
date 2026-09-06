@@ -153,7 +153,8 @@ def _run_one_impl(proj, contract, sec, wave, anchors, anchors_lock, timeout):
     prompt = sg.build_section_prompt(
         contract, sec, prev_summary,
         sg._assigned_refs_detail(proj, contract, sid),
-        lang=contract.get("lang", "en"))
+        lang=contract.get("lang", "en"),
+        constitution=sg.load_constitution(proj, contract, sec))
     if budget_note:
         prompt = prompt.replace("字数预算: 约 %d 词" % sec["budget"],
                                 "字数预算: 约 %d 词 %s" % (sec["budget"], budget_note), 1)

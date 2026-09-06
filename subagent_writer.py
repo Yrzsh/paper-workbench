@@ -100,7 +100,8 @@ def gen_section_via_subagent(proj, sid, timeout=900, retry=1, dry_run=False):
     prompt = sg.build_section_prompt(
         contract, sec, sg._prev_summary(proj, contract, sid),
         sg._assigned_refs_detail(proj, contract, sid),
-        lang=contract.get("lang", "en"))
+        lang=contract.get("lang", "en"),
+        constitution=sg.load_constitution(proj, contract, sec))
     if budget_note:
         prompt = prompt.replace(f"字数预算: 约 {sec['budget']} 词",
                                 f"字数预算: 约 {sec['budget']} 词 {budget_note}", 1)

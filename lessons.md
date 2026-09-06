@@ -210,3 +210,14 @@
 - **本机现状**：claude/codex CLI 均未装（PATH 无）。落地：runner.py 执行者抽象层（dsh 立即可用 + claude/codex 后端代码就绪待装），dispatch_task MCP 工具 + 八步任务书生成器（flow.md 协议）。
 - **dsh_bridge 返回契约**：delegate_task 返回 {text, tool_calls, sessionId} 无 ok 键——派发层需归一化 ok=bool(text)。
 - 冒烟 44/44：[14] 派发层断言；实测 dsh 派发通（真实问答返回）。
+
+## 2026-09-06（一）写作宪法升级：规范供给 + 内容审查强制（方向裁决：初稿质量是唯一核心）
+- **定位澄清（用户裁决）**：工作台唯一核心目的 = 产出质量够硬的初稿；主力是 LLM/agent，工作台只负责规范送达/防编造/八股合规三件事。机制建设（MCP/台账等）全面降级。
+- **规范供给实锤缺口**：分段写作路径（staged_gen/subagent_writer/parallel_gen）注入的全部"规范"只有 _METHODOLOGY 字典（每节型约 5 条几十词）；quality_rules.md 与 chosen.md 只注入旧单体路径 ai_client.generate_artifact。→ 新增 constitution/ 目录（core/language/citation + 纸型目录 review/section-* + selfcheck），load_constitution 按纸型+节型装配全文注入 build_section_prompt/gen_abstract；宪法缺失回退旧路径（smoke [16] 断言 11 项）。
+- **交付自检门禁**：写手输出末尾必须附 <!--SELFCHECK--> 自检块（全勾），缺块/未勾按 P1 拦截；存盘前剥离，gen_state 记录 selfcheck 字段。自检把"读过规范"变成可验证行为。
+- **L2 潜伏 bug 修复**：gen_section 的 L2 分支只重建 prompt 从不清空 text——"整段重写"从未真正发生，失败段落反复过门禁直至耗尽次数。加 text="" 修复。
+- **内容审查三步强制**：stage submit 新增门禁——review/claims.md、review/mock-reviews.md、review/prose.md 必须存在且非模板（≥300 字符、无 ⬜ 未执行标记），此前"未执行也宣可投"（中国被毛孢 8-29 实证）。
+- **[DATA:] 分相检查补位**：quality_check 此前完全不查 [DATA:（GOAL 可投稿判定五项之一悬空）。新增 1.5 节：图表规划含[待数据]/[计划]→P2 骨架提示；无待数据项→P1 要求 fill 回填清零。
+- **~/.dsh/skills 已被用户删除**（534 技能整合为 ~/.zcode/skills 8 个核心 + awesome-journal-skills 期刊库）：workbench_mcp 改多根索引（zcode/skills 为主 + dsh/skills 自动跳过 + 引擎 skills/），索引重建 11 技能，中文检索恢复。教训：技能/缓存路径必须与 cwd 无关（smoke 子进程曾因相对路径落空误报空结果）。
+- **契约模板**：头部新增「类型:」字段 → parse_contract.paper_type → 宪法按纸型装配。
+- **家务**：8-24~26 未提交存量已 commit（ab3e2a9）；中国被毛孢项目迁出引擎目录至 papers 根；/goal、/workbench、dsh-paper-workbench SKILL.md 三处失效路径修复（GOAL.md 实际在 docs/internal/）。

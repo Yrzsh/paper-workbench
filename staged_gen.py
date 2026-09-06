@@ -181,6 +181,8 @@ def parse_contract(text):
     # 头部字段（旧契约无这些字段时全部走默认值，保持向后兼容）
     m = re.search(r"语言[:：]\s*(中文|英文)", text)
     out["lang"] = ("zh" if m.group(1) == "中文" else "en") if m else "en"
+    m = re.search(r"类型[:：]\s*(review|article|thesis|letter)", text, re.I)
+    out["paper_type"] = m.group(1).lower() if m else ""
     m = re.search(r"计数单位[:：]\s*(words|chars)", text, re.I)
     out["count_unit"] = m.group(1).lower() if m else "words"
     m = re.search(r"契约版本[:：]\s*([^\s|｜]+)", text)
@@ -333,8 +335,82 @@ def _methodology_for(section):
     return _METHODOLOGY["general"]
 
 
-def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, lang="en", extra_constraints=""):
-    """段级 prompt 构建器。契约 + 前文摘要 + 分配文献 + 段级约束。"""
+# ─────────────────────────── 写作宪法（2026-09-06 升级） ───────────────────────────
+# 规范供给升级：把 nature-writing / paper-spine 提炼的宪法全文按纸型+节型注入写作
+# prompt（取代仅几十词的 _METHODOLOGY 便条）。宪法缺失时回退旧行为，向后兼容。
+
+CONSTITUTION_DIR = ENGINE / "constitution"
+_SELFCHECK_RE = re.compile(r"<!--\s*SELFCHECK\s*([\s\S]*?)-->", re.I)
+
+
+def _paper_type(proj, contract):
+    """纸型判定：契约「类型:」字段优先，回退项目 state.json 的 type。"""
+    pt = (contract.get("paper_type") or "").strip().lower()
+    if pt:
+        return pt
+    try:
+        import json as _json
+        st = _json.loads((Path(proj) / "state.json").read_text(encoding="utf-8"))
+        return (st.get("type") or "article").lower()
+    except Exception:
+        return "article"
+
+
+def load_constitution(proj, contract, section):
+    """按纸型+节型装配写作宪法全文；宪法目录缺失返回 ""（调用方回退 _METHODOLOGY）。"""
+    if not CONSTITUTION_DIR.exists():
+        return ""
+    def _read(rel):
+        try:
+            return (CONSTITUTION_DIR / rel).read_text(encoding="utf-8", errors="replace").strip()
+        except Exception:
+            return ""
+    parts = [_read("core.md"), _read("language.md"), _read("citation.md")]
+    pt = _paper_type(proj, contract)
+    title = (section.get("title") or "").lower()
+    sid = (section.get("sid") or "").lower()
+    def _has(*ws):
+        return any(w in title or w in sid for w in ws)
+    if pt in ("review", "article", "thesis") and (CONSTITUTION_DIR / pt).exists():
+        if _has("abstract", "摘要"):
+            f = "section-abstract.md"
+        elif _has("introduction", "intro", "引言"):
+            f = "section-intro.md"
+        elif _has("discussion", "conclusion", "讨论", "结论", "outlook", "展望"):
+            f = "section-discussion.md"
+        else:
+            f = "section-body.md"
+        parts.append(_read(f"{pt}/{f}"))
+    sc = _read("selfcheck.md")
+    if sc:
+        parts.append(sc)
+    parts = [p for p in parts if p]
+    return "\n\n".join(parts)
+
+
+def _split_selfcheck(text):
+    """剥离 <!--SELFCHECK ...--> 交付自检块 → (正文, 自检内容或 None)。"""
+    m = _SELFCHECK_RE.search(text)
+    if not m:
+        return text, None
+    body = (text[:m.start()] + text[m.end():]).strip()
+    return body, m.group(1)
+
+
+def _selfcheck_issues(sc):
+    """自检块门禁：缺块或存在未勾项 → P1。"""
+    if sc is None:
+        return [{"severity": "P1", "type": "selfcheck_missing",
+                 "msg": "输出缺少 <!--SELFCHECK ...--> 交付前自检块（按写作宪法末尾模板逐项确认后附加在正文末尾）"}]
+    unchecked = len(re.findall(r"- \[\s\]", sc))
+    if unchecked:
+        return [{"severity": "P1", "type": "selfcheck_unchecked",
+                 "msg": f"交付自检表有 {unchecked} 项未确认——先修正正文，再把全部条目勾选为 [x]"}]
+    return []
+
+
+def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, lang="en", extra_constraints="", constitution=""):
+    """段级 prompt 构建器。契约 + 前文摘要 + 分配文献 + 段级约束 + 写作宪法（可选）。"""
     lang_note = "请用英文写作（英式拼写）。" if lang == "en" else ("请用中文写作。" if lang == "zh" else "")
     lines = [
         "你正在分段撰写一篇学术论文的一个章节。严格遵守以下契约与约束，只输出本章节正文（含必要的 ### 小节标题），不要输出其他章节、摘要或解释。",
@@ -374,10 +450,13 @@ def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, 
     ]
     if extra_constraints:
         lines.append("7. " + extra_constraints)
-    # 断点①: 按章节类型内联 skill 方法论（不依赖 agent 自觉读 skill）
-    m = _methodology_for(section)
-    if m:
-        lines += ["", "## 本节方法论（遵循对应学术技能协议，写作必须满足）", m]
+    # 规范供给：写作宪法全文注入（写前通读，逐条遵守）；宪法缺失时回退旧 _METHODOLOGY 便条
+    if constitution:
+        lines += ["", "## 写作宪法（写前通读全文，逐条遵守；输出末尾必须附加自检块，见宪法末尾模板）", constitution]
+    else:
+        m = _methodology_for(section)
+        if m:
+            lines += ["", "## 本节方法论（遵循对应学术技能协议，写作必须满足）", m]
     return "\n".join(lines)
 
 
@@ -582,10 +661,11 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
     # P1 预算回退：共享函数（契约未设预算时默认 800 词, 不改写契约文件）
     sec, budget_note = normalize_section_budget(sec)
     # P0 语言传导：把契约头部解析出的 lang 传给 prompt 构建（此前漏传恒为 en）
+    constitution = load_constitution(proj, contract, sec)
     prompt = build_section_prompt(
         contract, sec, _prev_summary(proj, contract, sid),
         _assigned_refs_detail(proj, contract, sid),
-        lang=contract.get("lang", "en"))
+        lang=contract.get("lang", "en"), constitution=constitution)
     if budget_note:
         prompt = prompt.replace(f"字数预算: 约 {sec['budget']} 词",
                                 f"字数预算: 约 {sec['budget']} 词 {budget_note}", 1)
@@ -603,12 +683,17 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
 
     attempts = 0
     issues, text = [], ""
+    sc = None  # 交付自检块内容（剥离后不进稿件）
     l1_budget = 2  # L1 定点修补上限, 超则升级 L2
     while attempts <= retry + l1_budget:
         if not text:
             # 初次生成 或 L2 整段重写
             resp = ai_client.chat([{"role": "user", "content": prompt}])
             text = _strip_code_fence(str(resp or ""))
+            if constitution:
+                text, sc_new = _split_selfcheck(text)
+                if sc_new is not None:
+                    sc = sc_new
         if len(text.strip()) < 200:
             issues = [{"severity": "P0", "type": "empty_output", "msg": "模型输出为空/过短"}]
             attempts += 1
@@ -616,6 +701,10 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
                 break
             continue
         issues, passed = gate_section(proj, contract, sec, text)
+        sc_issues = _selfcheck_issues(sc) if constitution else []
+        if sc_issues:
+            issues = issues + sc_issues
+            passed = False
         if passed or accept:
             break
         # ── 分级处理 ──
@@ -629,6 +718,9 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
                 if fixed and fixed != text:
                     text = fixed
                     issues, passed = gate_section(proj, contract, sec, text)
+                    if sc_issues:
+                        issues = issues + sc_issues
+                        passed = False
                     if passed:
                         break
             except Exception:
@@ -650,6 +742,7 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
             prompt = re.sub(r"## 上一轮未通过门禁.*$", "", prompt, flags=re.S).rstrip()
             prompt += ("\n\n## 上一轮未通过门禁，请修正后重写本节（保留正确部分）：\n- "
                        + "\n- ".join(i["msg"] for i in p0p1))
+            text = ""  # 修复：清空后才会在循环顶部真正整段重写（此前 L2 从未重新生成）
 
     accepted = accept or not any(i["severity"] in ("P0", "P1") for i in issues)
     fname = f"{sid}-{re.sub(r'[^A-Za-z0-9]+', '-', sec['title']).strip('-')[:40].lower()}.md"
@@ -661,6 +754,7 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
         "file": fname if accepted else "",
         "attempts": attempts + 1,
         "issues": issues,
+        "selfcheck": (("ok" if sc else "missing") if constitution else None),
         "ts": _now(),
     }
     if accepted and accept_reason:
@@ -1093,10 +1187,17 @@ def gen_abstract(proj, dry_run=False, retry=1, max_words=250):
     # 英文显著词对中文正文的对齐校验必然失败——任务 #20 收官小修）
     lang_note = "请用中文写作（拉丁学名保留原文，Keywords 可用中文分号分隔）。\n" \
         if contract.get("lang") == "zh" else ""
+    # 摘要宪法（纸型目录存在时注入全文, 缺失走旧路径）
+    abstract_const = ""
+    if CONSTITUTION_DIR.exists():
+        ac = CONSTITUTION_DIR / _paper_type(proj, contract) / "section-abstract.md"
+        if ac.exists():
+            abstract_const = ac.read_text(encoding="utf-8", errors="replace").strip()
     prompt = (
         "你是学术论文摘要写作助手。下面的各章节压缩摘要（不是全文）写一篇摘要。\n"
         + lang_note
         + journal_note
+        + (f"## 摘要写作宪法（逐条遵守）\n{abstract_const}\n\n" if abstract_const else "")
         + f"硬性要求: ≤{max_words} 词；不得引入各节摘要中不存在的论断/数字/结论；"
         "结构: 背景 1-2 句 → 方法/范围 1 句 → 核心发现 2-4 句 → 结论/展望 1-2 句；"
         "不得出现引用编号与缩写（首次出现需全称）。\n"

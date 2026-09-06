@@ -1848,6 +1848,24 @@ def quality_check(project_dir, record=False):
         if matches:
             issues.append({"severity": sev, "type": "placeholder", "msg": f"存在 {len(matches)} 处 {label} 占位符", "count": len(matches)})
 
+    # 1.5 [DATA:] 数据延迟占位（2026-09-06）：骨架稿合法（图表规划含[待数据]/[计划]时只提示）,
+    #     定稿前必须清零——GOAL.md 可投稿判定。此前该占位符模式不在任何检查里, 可投稿判定悬空。
+    _data_hits = re.findall(r'\[DATA:[^\]]*\]', text)
+    if _data_hits:
+        _plan_pending = False
+        _fig_plan = project / "framework" / "figures.md"
+        if _fig_plan.exists():
+            _plan_txt = _fig_plan.read_text(encoding="utf-8", errors="replace")
+            _plan_pending = bool(re.search(r'待数据|\[计划\]|pending', _plan_txt))
+        if _plan_pending:
+            issues.append({"severity": "P2", "type": "data_deferred",
+                           "msg": f"骨架稿含 {len(_data_hits)} 处 [DATA:] 数据延迟占位（图表规划仍有[待数据]/[计划]项——数据到位后 data2paper.py fill 回填清零）",
+                           "count": len(_data_hits)})
+        else:
+            issues.append({"severity": "P1", "type": "data_placeholder_residue",
+                           "msg": f"存在 {len(_data_hits)} 处 [DATA:] 占位残留（图表规划已无待数据项, 数据应已到位）——请运行 data2paper.py fill 回填后清零",
+                           "count": len(_data_hits)})
+
     # 2. 数据可用性(综述/毕业论文不强制英文 Data Availability)
     if ptype in ("review", "thesis"):
         if "数据可用性" not in text and "data availability" not in text.lower() and "data and materials availability" not in text.lower():

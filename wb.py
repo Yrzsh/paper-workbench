@@ -396,6 +396,30 @@ def cmd_stage(args):
         except Exception as e:
             print(f"⚠ 文本质量门禁检查失败（继续推进）: {e}")
 
+    # 内容审查三步强制（2026-09-06 宪法升级）：claims / mock-reviews / prose 是初稿
+    # 硬度的来源, 不允许"未执行也宣可投"。产物必须存在且非模板残段。
+    if name == "submit" and not getattr(args, "force", False):
+        _content_steps = [
+            ("review/claims.md", "Claim-证据映射审计 (verify-claims)"),
+            ("review/mock-reviews.md", "模拟审稿 (simulate-reviewers / nature-reviewer)"),
+            ("review/prose.md", "语言润色与 AI 味去除 (nature-polishing / polish-prose)"),
+        ]
+        _not_done = []
+        for rel, desc in _content_steps:
+            f = proj / rel
+            ok = False
+            if f.exists():
+                t = f.read_text(encoding="utf-8", errors="replace").strip()
+                ok = len(t) >= 300 and "⬜" not in t[:200]
+            if not ok:
+                _not_done.append(f"{rel} ({desc})")
+        if _not_done:
+            print("✗ 内容审查三步未完成，不能进入 submit（初稿硬度由这三步决定，不可跳过）:")
+            for x in _not_done:
+                print(f"  - {x}")
+            print("  执行方式: 按 review-book 工作簿由 agent 逐步执行并写入对应 review/*.md，完成后重跑 stage submit")
+            sys.exit(1)
+
     # 质量门禁: 进入 submit 前拦截 P0/P1（--force 可显式跳过）
     if name == "submit" and not getattr(args, "force", False):
         try:

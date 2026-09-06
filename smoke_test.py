@@ -1057,6 +1057,46 @@ def test_litmap():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_constitution():
+    print("[16] 写作宪法注入 + 交付自检门禁")
+    sys.path.insert(0, str(BASE))
+    import staged_gen as sg
+    dummy = str(BASE / "_no_such_project_dir__")
+    C = {"sections": [{"sid": "S3", "title": "Protoplast fusion breeding", "budget": 400}],
+         "citations": {"ref1": ["S3"]}, "locked": True, "paper_type": "review"}
+    sec = C["sections"][0]
+    const = sg.load_constitution(dummy, C, sec)
+    check("review 正文段装配宪法全文（core+language+citation+body+selfcheck）",
+          bool(const) and "One-sentence argument" in const and "Thematic Body" in const
+          and "pool is the law" in const and "SELFCHECK" in const)
+    Ci = {"sections": [{"sid": "S1", "title": "Introduction", "budget": 300}],
+          "citations": {}, "locked": True, "paper_type": "review"}
+    check("review 引言段命中 section-intro 宪法",
+          "Introduction of a REVIEW" in sg.load_constitution(dummy, Ci, Ci["sections"][0]))
+    Cd = {"sections": [{"sid": "S7", "title": "Conclusions and outlook", "budget": 300}],
+          "citations": {}, "locked": True, "paper_type": "review"}
+    check("review 结论段命中 section-discussion 宪法",
+          "usable map of the field" in sg.load_constitution(dummy, Cd, Cd["sections"][0]))
+    p = sg.build_section_prompt(C, sec, "", [], constitution=const)
+    check("注入宪法后 prompt 含宪法区块且不再出现旧方法论便条",
+          "写作宪法" in p and "本节方法论" not in p)
+    p_old = sg.build_section_prompt(C, sec, "", [])
+    check("无宪法时回退旧 _METHODOLOGY 便条（向后兼容）",
+          "本节方法论" in p_old)
+    body, sc = sg._split_selfcheck("prose here\n\n<!--SELFCHECK\n- [x] a\n- [x] b\n-->")
+    check("自检块剥离：正文干净且捕获内容", body.strip() == "prose here" and sc is not None and "[x] a" in sc)
+    body2, sc2 = sg._split_selfcheck("just prose")
+    check("无自检块时返回 None", body2 == "just prose" and sc2 is None)
+    check("缺自检块 → P1 selfcheck_missing",
+          any(i["type"] == "selfcheck_missing" for i in sg._selfcheck_issues(None)))
+    check("自检未全勾 → P1 selfcheck_unchecked",
+          any(i["type"] == "selfcheck_unchecked" for i in sg._selfcheck_issues("- [x] a\n- [ ] b")))
+    check("自检全勾 → 无问题", sg._selfcheck_issues("- [x] a\n- [x] b") == [])
+    # 类型字段解析
+    C2 = sg.parse_contract("# 生成契约\n> 项目: t | 目标期刊: j | 语言: 英文 | 类型: review\n契约状态：已锁定\n## 1. 范围声明\nx\n")
+    check("契约头部「类型:」解析为 paper_type", C2.get("paper_type") == "review")
+
+
 def main():
     print("Paper Workbench Smoke Test")
     print("=" * 40)
@@ -1088,6 +1128,7 @@ def main():
     test_skill_channel()
     test_rebuttal()
     test_litmap()
+    test_constitution()
     test_mcp_server()
     test_web_server()
     print("=" * 40)
