@@ -163,7 +163,12 @@ def _ai_draft_contract(proj, tpl, project_state):
 # ─────────────────────────── 契约解析 ───────────────────────────
 
 def parse_contract(text):
-    """解析契约 → {scope, sections, figures, citations, glossary, locked}"""
+    """解析契约 → {scope, sections, figures, citations, glossary, locked,
+    dependency_graph, lang, count_unit, version, journal_profile}
+
+    dependency_graph: sid → 前驱 sid 列表（「依赖」列填了用所填值；未填默认
+    线性链 [上一个 sid]，首节为空列表）——与现行 _prev_summary 线性语义一致。
+    """
     def _section(name):
         m = re.search(r"##\s*" + name + r"([\s\S]*?)(?=\n##\s|\Z)", text)
         return m.group(1).strip() if m else ""
@@ -173,15 +178,40 @@ def parse_contract(text):
            "citations": {},
            "glossary": _section("5\\. 术语表"),
            "locked": ("契约状态：已锁定" in text)}
-    # 章节大纲：表格行 | id | 标题 | 字数 | 要点 |
+    # 头部字段（旧契约无这些字段时全部走默认值，保持向后兼容）
+    m = re.search(r"语言[:：]\s*(中文|英文)", text)
+    out["lang"] = ("zh" if m.group(1) == "中文" else "en") if m else "en"
+    m = re.search(r"计数单位[:：]\s*(words|chars)", text, re.I)
+    out["count_unit"] = m.group(1).lower() if m else "words"
+    m = re.search(r"契约版本[:：]\s*([^\s|｜]+)", text)
+    out["version"] = m.group(1).strip() if m else ""
+    m = re.search(r"期刊要求[:：]\s*([^|\n]*)", text)
+    jp = m.group(1).strip() if m else ""
+    out["journal_profile"] = "" if PLACEHOLDER in jp else jp
+    # 章节大纲：表格行 | id | 标题 | 字数 | 要点 |（可选列）依赖 | 衔接锚点 | 执行者 |
+    # 旧格式（4/6 列，无执行者列）按列索引取，超出列缺失时补空——解析结果与改前一致；
+    # 执行者列（最末列）留空=默认执行者（容错路由兜底 dsh）
     secs = []
     for row in _parse_table_rows(_section("2\\. 章节大纲")):
         if len(row) >= 3 and row[0].strip():
             budget = re.search(r"(\d+)", row[2])
             secs.append({"sid": row[0].strip(), "title": row[1].strip(),
                          "budget": int(budget.group(1)) if budget else 0,
-                         "points": row[3].strip() if len(row) > 3 else ""})
+                         "points": row[3].strip() if len(row) > 3 else "",
+                         "deps": row[4].strip() if len(row) > 4 else "",
+                         "anchor": row[5].strip() if len(row) > 5 else "",
+                         "executor": row[6].strip() if len(row) > 6 else ""})
     out["sections"] = secs
+    # 依赖图：填了「依赖」列用所填值（分号分隔多个 sid）；留空默认线性前驱
+    graph = {}
+    prev_sid = None
+    for s in secs:
+        if s["deps"]:
+            graph[s["sid"]] = [d.strip() for d in re.split(r"[;；]", s["deps"]) if d.strip()]
+        else:
+            graph[s["sid"]] = [prev_sid] if prev_sid else []
+        prev_sid = s["sid"]
+    out["dependency_graph"] = graph
     # 引文分配：| refX | 章节(可多个,分号) | 要点 |
     for row in _parse_table_rows(_section("4\\. 引文分配")):
         if len(row) >= 2 and row[0].strip():
@@ -206,6 +236,46 @@ def _parse_table_rows(md):
         rows = rows[1:]
     # 第一行视为表头
     return rows[1:] if len(rows) > 1 else []
+
+
+def scan_contract_placeholders(text):
+    """轻量扫描契约中【填写】占位符 → {"count": 出现次数, "sections": 所在章节列表}。
+
+    只告警不硬拦截（锁定是人工检查点，保留人工语义）。
+    """
+    count = text.count(PLACEHOLDER)
+    sections = []
+    cur = ""
+    for ln in text.splitlines():
+        m = re.match(r"^#{2,3}\s*(.+?)\s*$", ln.strip())
+        if m:
+            cur = m.group(1).strip()
+        if PLACEHOLDER in ln and cur and cur not in sections:
+            sections.append(cur)
+    return {"count": count, "sections": sections}
+
+
+def normalize_section_budget(sec):
+    """预算回退共享函数：契约未设字数预算（0/缺失）时默认按 800 词参与任务卡与门禁，
+    返回 (章节副本, 注记)；有预算时原样返回。
+    gen_section / subagent_writer / parallel_gen 三处统一调用，保证任务卡与门禁口径一致（不改写契约文件）。"""
+    if sec.get("budget"):
+        return sec, ""
+    out = dict(sec)
+    out["budget"] = 800
+    return out, "（契约未设置字数预算，默认按 800 词）"
+
+
+def contract_placeholder_warnings(contract_raw, locked):
+    """占位符扫描共享前置检查：契约已锁定且残留【填写】时输出告警（只告警不硬拦截）。
+    gen_section / subagent_writer / parallel_gen 三处共用同一口径。"""
+    if not locked or not contract_raw:
+        return []
+    ph = scan_contract_placeholders(contract_raw)
+    if ph["count"] <= 0:
+        return []
+    return [{"severity": "P1", "type": "contract_placeholder",
+             "msg": f"契约仍有 {ph['count']} 处【填写】占位符（所在章节: {'、'.join(ph['sections'])}）——建议补全契约后再生成"}]
 
 
 # ─────────────────────────── 段级 prompt ───────────────────────────
@@ -319,8 +389,11 @@ def _prev_summary(proj, contract, current_sid):
     prev_sid = sids[sids.index(current_sid) - 1]
     st = load_gen_state(proj) or {}
     info = (st.get("sections") or {}).get(prev_sid, {})
-    f = _paths(proj)["sections"] / info.get("file", "")
-    if not (f and f.exists()):
+    fname = info.get("file", "")
+    if not fname:
+        return ""
+    f = _paths(proj)["sections"] / fname
+    if not (f and f.exists() and f.is_file()):
         return ""
     text = f.read_text(encoding="utf-8", errors="replace")
     words = text.split()
@@ -498,18 +571,29 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
     cp = _paths(proj)["contract"]
     if not cp.exists():
         return {"ok": False, "msg": "缺少契约：先运行 generate contract 并人工锁定"}
-    contract = parse_contract(cp.read_text(encoding="utf-8"))
+    contract_raw = cp.read_text(encoding="utf-8")
+    contract = parse_contract(contract_raw)
     sec = next((s for s in contract["sections"] if s["sid"] == sid), None)
     if sec is None:
         return {"ok": False, "msg": f"契约章节大纲中无 {sid}；现有: {[s['sid'] for s in contract['sections']]}"}
     if not contract["locked"] and not (dry_run or accept):
         return {"ok": False, "msg": "契约未锁定（把契约中『契约状态：待锁定』改为『已锁定』再继续）——S0 人工检查点不可跳过"}
 
+    # P1 预算回退：共享函数（契约未设预算时默认 800 词, 不改写契约文件）
+    sec, budget_note = normalize_section_budget(sec)
+    # P0 语言传导：把契约头部解析出的 lang 传给 prompt 构建（此前漏传恒为 en）
     prompt = build_section_prompt(
         contract, sec, _prev_summary(proj, contract, sid),
-        _assigned_refs_detail(proj, contract, sid))
+        _assigned_refs_detail(proj, contract, sid),
+        lang=contract.get("lang", "en"))
+    if budget_note:
+        prompt = prompt.replace(f"字数预算: 约 {sec['budget']} 词",
+                                f"字数预算: 约 {sec['budget']} 词 {budget_note}", 1)
     if dry_run:
         return {"ok": True, "msg": "dry-run prompt", "prompt": prompt}
+
+    # P1 占位符扫描：共享前置检查（正式生成且契约已锁定时, 残留【填写】只告警不硬拦截）
+    warnings = contract_placeholder_warnings(contract_raw, contract.get("locked"))
 
     sys.path.insert(0, str(ENGINE / "web"))
     try:
@@ -585,8 +669,11 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
     st.setdefault("sections", {})[sid] = entry
     save_gen_state(proj, st)
     append_log(proj, f"gen-section {sid}: {'accepted' if accepted else 'FAILED'} (尝试 {attempts + 1} 次; 问题 {len(issues)})")
-    return {"ok": accepted, "msg": f"{sid} {'已接受 → ' + fname if accepted else '未通过门禁'}",
-            "issues": issues, "file": fname if accepted else ""}
+    result = {"ok": accepted, "msg": f"{sid} {'已接受 → ' + fname if accepted else '未通过门禁'}",
+              "issues": issues, "file": fname if accepted else ""}
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 # ─────────────────────────── status / assemble ───────────────────────────
@@ -596,7 +683,8 @@ def gen_status(proj):
     if st is None:
         return {"ok": False, "msg": "未初始化"}
     cp = _paths(proj)["contract"]
-    contract = parse_contract(cp.read_text(encoding="utf-8")) if cp.exists() else {"sections": [], "locked": False}
+    contract_raw = cp.read_text(encoding="utf-8") if cp.exists() else ""
+    contract = parse_contract(contract_raw) if contract_raw else {"sections": [], "locked": False}
     rows = []
     for s in contract.get("sections", []):
         info = (st.get("sections") or {}).get(s["sid"], {})
@@ -604,7 +692,11 @@ def gen_status(proj):
                      "status": info.get("status", "pending"),
                      "attempts": info.get("attempts", 0),
                      "file": info.get("file", "")})
-    return {"ok": True, "locked": contract.get("locked", False), "rows": rows}
+    out = {"ok": True, "locked": contract.get("locked", False), "rows": rows}
+    if contract_raw:
+        # 附契约残留占位计数（与生成前置检查同一口径）
+        out["placeholders"] = scan_contract_placeholders(contract_raw)["count"]
+    return out
 
 
 def _assemble_logic_check(md_text):
@@ -997,8 +1089,13 @@ def gen_abstract(proj, dry_run=False, retry=1, max_words=250):
         m = re.search(r"摘要[:：]([^\n]{0,120})", jt)
         if m:
             journal_note = f"期刊摘要要求: {m.group(1).strip()}\n"
+    # 摘要语言跟随契约语言（中文项目若未指示, 模型默认产出英文摘要,
+    # 英文显著词对中文正文的对齐校验必然失败——任务 #20 收官小修）
+    lang_note = "请用中文写作（拉丁学名保留原文，Keywords 可用中文分号分隔）。\n" \
+        if contract.get("lang") == "zh" else ""
     prompt = (
         "你是学术论文摘要写作助手。下面的各章节压缩摘要（不是全文）写一篇摘要。\n"
+        + lang_note
         + journal_note
         + f"硬性要求: ≤{max_words} 词；不得引入各节摘要中不存在的论断/数字/结论；"
         "结构: 背景 1-2 句 → 方法/范围 1 句 → 核心发现 2-4 句 → 结论/展望 1-2 句；"
@@ -1053,21 +1150,8 @@ def gen_status_detail(proj):
     return base
 
 
-def _delegate_stage_skills(stage="draft"):
-    """改造四：委托指令附阶段建议技能（复用 ai_client 的阶段映射，失败回退静态清单）。"""
-    try:
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "web"))
-        import ai_client
-        names = [n for n, _ in ai_client.get_stage_skills(stage)]
-        if names:
-            return names
-    except Exception:
-        pass
-    return ["write-scientific-manuscript", "scientific-writing", "paper-figure-routing", "figure-origin"]
-
-
 def gen_delegate(proj, timeout=1800):
-    """把 S0→S8 编排委托给 DSH Agent（paper-staged-gen 技能）。
+    """把 S0→S8 编排委托给 DSH Agent（核心纪律直接内联在委托提示词中，不再依赖技能文件）。
 
     工作台只负责组装"当前进度 + 下一步指令"，写作执行交给 Agent；
     Agent 离线时返回提示（回退：用户手动跑 generate 各动作）。
@@ -1080,9 +1164,12 @@ def gen_delegate(proj, timeout=1800):
     done = [r["sid"] for r in st["rows"] if r["status"] == "done"]
     pending = [r["sid"] for r in st["rows"] if r["status"] != "done"]
     lines = [
-        "请使用 paper-staged-gen 技能，为下面的论文项目执行/续跑分批生成管线。严格遵守技能纪律：契约未锁定不得写正文；引文只用分配池内编号；表格只产数据走程序化渲染；摘要后置。",
-        "阶段建议技能（按需阅读 ~/.dsh/skills/<名称>/SKILL.md 并遵循）：" + "、".join(_delegate_stage_skills()),
-        "图表需求一律经 figure_router.py 路由（决策见 paper-figure-routing 技能）：数据图→matplotlib/NPG；示意图→PPT 路由(存档源 PPTX)；Origin 风格→figure_origin。",
+        "为下面的论文项目执行/续跑分批生成管线。严格遵守以下核心纪律（已内联，无需阅读外部技能文件）：",
+        "- 契约未锁定不得写正文；",
+        "- 引文只用契约分配池内编号；",
+        "- 表格只产行数据走程序化渲染，禁止手写表格；",
+        "- 摘要后置；",
+        "- 图表需求一律经 figure_router.py 路由：数据图→matplotlib/NPG；示意图→PPT 路由(存档源 PPTX)；Origin 风格→figure_origin。",
         "",
         f"项目目录: {proj}",
         f'引擎命令: python "{engine}" generate <action> --dir "{proj}" ...',
@@ -1121,28 +1208,22 @@ def gen_delegate(proj, timeout=1800):
     if not dsh_bridge.is_available():
         return {"ok": False, "msg": "DSH Agent 离线（端口 3080 无响应）——回退：手动执行 generate 各动作"}
     try:
-        result = dsh_bridge.delegate_task(instruction, cwd=str(proj), preset="evolution", timeout=timeout)
+        result = dsh_bridge.delegate_task(instruction, cwd=str(proj), timeout=timeout)  # preset 用 dsh_bridge.DEFAULT_PRESET 动态解析
     except Exception as e:
         return {"ok": False, "msg": f"委托失败: {e}"}
     text = str((result or {}).get("text", "")).strip()
-    # 方案 C: 校验 DSH 会话工具调用——是否真的读过技能/跑过引擎命令
+    # 校验 DSH 会话工具调用——是否跑过引擎命令（纪律已内联提示词，技能阅读不再强制校验）
     tool_calls = (result or {}).get("tool_calls") or []
-    skill_engagements = [tc for tc in tool_calls
-                         if str(tc.get("tool", "")).lower() in ("skill", "read_skill", "dsh-tool-skill",
-                                                                "search_skills", "bash", "shell")
-                         and "SKILL.md" in str(tc.get("result_preview", ""))]
     engine_calls = [tc for tc in tool_calls
                     if str(tc.get("tool", "")).lower() in ("bash", "shell")
                     and ("wb.py" in str(tc.get("result_preview", "")) or "generate" in str(tc.get("result_preview", "")))]
     status_flags = []
-    if not skill_engagements:
-        status_flags.append("技能阅读未确认（DSH 会话工具调用中未见 read_skill/含 SKILL.md 的命令）")
     if not engine_calls:
         status_flags.append("引擎命令未确认（未见 wb.py/generate 执行）")
     append_log(proj, f"gen-delegate: 已委托 DSH Agent（timeout={timeout}s; 工具调用 {len(tool_calls)} 次）")
     return {"ok": True, "msg": "已委托 DSH Agent 执行分批生成编排",
             "text": text[:3000] if text else "（Agent 未返回文本，请用 generate status 查看进度）",
             "tool_calls": len(tool_calls),
-            "skill_engagements": len(skill_engagements),
             "engine_calls": len(engine_calls),
+            "skill_engagements": 0,
             "warnings": status_flags}

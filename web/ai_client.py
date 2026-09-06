@@ -138,7 +138,7 @@ def chat(messages, temperature=None):
                 if instruction.strip():
                     timeout = int(ai.get("dsh_delegate_timeout", 600) or 600)
                     result = _dsh_bridge.delegate_task(
-                        instruction, preset="evolution", timeout=timeout,
+                        instruction, timeout=timeout,
                     )
                     text = (result or {}).get("text", "").strip()
                     if text and "(超时" not in text and not text.startswith("DSH 错误"):
@@ -666,7 +666,7 @@ def generate_artifact(project_path, stage, topic, journal, checklist, artifacts,
                     + prompt
                 )
                 result = _dsh_bridge.delegate_task(
-                    instruction, cwd=str(project_path), preset="evolution", timeout=timeout,
+                    instruction, cwd=str(project_path), timeout=timeout,
                 )
                 text = (result or {}).get("text", "").strip()
                 if text and "(超时" not in text and not text.startswith("DSH 错误"):

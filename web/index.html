@@ -502,6 +502,7 @@ body.dark .modal-mask{background:rgba(0,0,0,.6)}
       <button class="nav" data-view="visual" onclick="switchView('visual')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span><span class="txt">可视化预览</span></button>
       <button class="nav" data-view="figures" onclick="switchView('figures')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></span><span class="txt">图表管理</span></button>
       <button class="nav" data-view="literature" onclick="switchView('literature')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span><span class="txt">文献工具</span></button>
+      <button class="nav" data-view="kb" onclick="switchView('kb')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/></svg></span><span class="txt">文献知识库</span></button>
       <button class="nav" data-view="data" onclick="switchView('data')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span><span class="txt">数据分析</span></button>
       <button class="nav" data-view="toolbox" onclick="switchView('toolbox')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span><span class="txt">工具箱</span></button>
       <button class="nav" data-view="ai" onclick="switchView('ai')"><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="12.5" r="1"/><circle cx="15" cy="12.5" r="1"/><path d="M9.5 16.5h5"/><path d="M1.5 11v4M22.5 11v4"/></svg></span><span class="txt">AI 助手</span></button>
@@ -794,6 +795,61 @@ body.dark .modal-mask{background:rgba(0,0,0,.6)}
         </div>
       </section>
 
+      <!-- 文献知识库 -->
+      <section id="view-kb" class="view">
+        <h1>文献知识库 <small>学习文献的 AI 中枢 · 全文检索 · 问答 · 对比 · 综述</small></h1>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>添加文献 <span class="hint">本地 PDF / DOI / arXiv 三通道</span></h2>
+          <div class="row">
+            <input type="text" id="kbPdfPath" placeholder="本地 PDF 路径，如 D:\papers\attention.pdf" style="flex:1;min-width:180px">
+            <input type="text" id="kbDoi" placeholder="DOI: 10.1038/nature14539" style="flex:1;min-width:150px">
+            <input type="text" id="kbArxiv" placeholder="arXiv: 1706.03762" style="flex:1;min-width:150px">
+            <input type="text" id="kbTag" placeholder="标签(逗号分隔)" style="width:130px">
+            <button class="ok" onclick="kbAdd()">添加</button>
+          </div>
+          <div id="kbAddOut" class="hint" style="margin-top:8px"></div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>文献库 <span class="hint" id="kbStats"></span></h2>
+          <div class="row">
+            <input type="text" id="kbQuery" placeholder="全文检索关键词（标题/摘要/正文）" style="flex:1">
+            <select id="kbStatusFilter" style="width:110px" onchange="kbLoad()">
+              <option value="">全部状态</option>
+              <option value="unread">未读</option>
+              <option value="reading">在读</option>
+              <option value="read">已读</option>
+            </select>
+            <button onclick="kbSearch()">搜索</button>
+            <button class="ghost" onclick="kbLoad()">刷新</button>
+            <button class="ghost" onclick="kbExport()">导出 BibTeX</button>
+          </div>
+          <div id="kbList" style="margin-top:12px"></div>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>全文 AI 问答 <span class="hint">回答带页码出处，可限定文献</span></h2>
+          <div class="row">
+            <input type="text" id="kbQuestion" placeholder="问：这篇论文的方法是什么？它与另一篇的差异？" style="flex:1">
+            <input type="text" id="kbAskIds" placeholder="限定文献 id（逗号分隔，可空）" style="width:200px">
+            <button onclick="kbAsk()">提问</button>
+          </div>
+          <pre id="kbAnswer" class="hidden"></pre>
+        </div>
+
+        <div class="card">
+          <h2><span class="hico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg></span>对比与综述 <span class="hint">勾选列表中的文献后生成</span></h2>
+          <div class="row">
+            <button class="ok" onclick="kbCompare()">对比选中文献</button>
+            <button class="ok" onclick="kbReview()">生成综述草稿</button>
+            <input type="text" id="kbReviewTopic" placeholder="综述主题(可选)" style="flex:1">
+            <span id="kbSelCount" class="hint">已选 0 篇</span>
+          </div>
+          <pre id="kbCompareOut" class="hidden"></pre>
+        </div>
+      </section>
+
       <!-- 工具箱 -->
       <section id="view-toolbox" class="view">
         <h1>工具箱 <small>导入稿件 · 数据自动填稿 · 导出 · 引用格式化 · 统计审计 · 原创性检查</small></h1>
@@ -1004,6 +1060,7 @@ const VIEW_META = {
   skills:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg>','技能管理','管控放入 ~/.dsh/skills 的技能'],
   data:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>','数据分析','粘贴 CSV/JSON，生成统计与图表'],
   literature:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>','文献工具','OpenAlex · arXiv · Crossref · PubMed · BibTeX'],
+  kb:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h6M9 11h6"/></svg>','文献知识库','本地文献管理 · 全文检索 · AI 问答 · 对比综述'],
   toolbox:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>','工具箱','导入稿件 · 填稿 · 导出 · 引用 · 统计 · 原创性'],
   ai:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="7" width="16" height="13" rx="2.5"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="12.5" r="1"/><circle cx="15" cy="12.5" r="1"/><path d="M9.5 16.5h5"/><path d="M1.5 11v4M22.5 11v4"/></svg>','AI 助手','OpenAI 兼容 API · 自动生成产物'],
   detail:['<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>','项目详情','阶段检查 · 质量诊断 · AI 生成'],
@@ -1053,6 +1110,7 @@ function switchView(name) {
   if (name === 'projects') loadProjects();
   if (name === 'skills') loadSkills();
   if (name === 'data') loadProjectOptions();
+  if (name === 'kb') kbLoad();
   if (name === 'toolbox') { loadProjectOptions(); sfLoadStatus(); loadImageSettings(); }
   if (name === 'visual') { loadProjectOptions().then(autoLoadVisual); }
   if (name === 'figures') { loadProjectOptions().then(autoLoadFigures); }
@@ -2028,6 +2086,159 @@ async function insertIntoManuscript(kind, relPath, filePath, caption, markdown) 
   toast('已插入到正文' + (section ? ' · ' + section : ''), 'ok');
 }
 
+// ── 文献知识库 (litkb) ─────────────────────
+let kbItems = [];
+
+async function kbLoad() {
+  const st = document.getElementById('kbStatusFilter').value;
+  const url = '/api/kb/list' + (st ? '?status=' + encodeURIComponent(st) : '');
+  const d = await api(url);
+  if (!d.ok) { toast(d.error || '加载失败', 'err'); return; }
+  kbItems = d.items || [];
+  const ft = kbItems.filter(i => i.has_fulltext).length;
+  document.getElementById('kbStats').textContent = `共 ${d.count} 篇 · 全文 ${ft} 篇`;
+  renderKbList();
+}
+
+function renderKbList() {
+  const el = document.getElementById('kbList');
+  if (!kbItems.length) {
+    el.innerHTML = '<div class="hint">文献库为空 — 在上方添加本地 PDF / DOI / arXiv 文献。</div>';
+    kbSelCount(); return;
+  }
+  el.innerHTML = kbItems.map(it => `
+    <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)">
+      <label style="display:flex;align-items:center;margin-top:2px"><input type="checkbox" class="kb-sel" value="${esc(it.id)}" style="accent-color:var(--acc)" onchange="kbSelCount()"></label>
+      <div style="flex:1;min-width:200px">
+        <div style="font-weight:600;font-size:14px">${esc(it.title)}${it.has_fulltext ? ' <span class="hint">📄</span>' : ''}</div>
+        <div class="hint" style="font-size:12.5px">${esc((it.authors || []).slice(0, 4).join(', '))} · ${esc(it.year || '?')} · ${esc(it.journal || '')}</div>
+        <div class="hint" style="font-size:12px">${esc(it.id)}${it.tags && it.tags.length ? ' · 标签: ' + esc(it.tags.join(', ')) : ''}${it.note ? ' · 笔记: ' + esc(String(it.note).slice(0, 42)) : ''}</div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <select style="font-size:12px;padding:4px 6px" onchange="kbSetStatus('${esc(it.id)}', this.value)">
+          <option value="unread" ${it.status === 'unread' ? 'selected' : ''}>未读</option>
+          <option value="reading" ${it.status === 'reading' ? 'selected' : ''}>在读</option>
+          <option value="read" ${it.status === 'read' ? 'selected' : ''}>已读</option>
+        </select>
+        <button class="ghost" style="font-size:12px;padding:4px 8px" onclick="kbNote('${esc(it.id)}')">笔记</button>
+        <button class="ghost" style="font-size:12px;padding:4px 8px;color:#dc2626" onclick="kbRemove('${esc(it.id)}')">删除</button>
+      </div>
+    </div>`).join('');
+  kbSelCount();
+}
+
+function kbSelCount() {
+  const n = document.querySelectorAll('.kb-sel:checked').length;
+  const el = document.getElementById('kbSelCount');
+  if (el) el.textContent = '已选 ' + n + ' 篇';
+  return n;
+}
+function kbSelectedIds() {
+  return Array.from(document.querySelectorAll('.kb-sel:checked')).map(c => c.value);
+}
+
+async function kbAdd() {
+  const body = { tag: document.getElementById('kbTag').value.trim() };
+  const pdf = document.getElementById('kbPdfPath').value.trim();
+  const doi = document.getElementById('kbDoi').value.trim();
+  const aid = document.getElementById('kbArxiv').value.trim();
+  if (pdf) body.pdf = pdf; else if (doi) body.doi = doi; else if (aid) body.arxiv = aid;
+  else { toast('请填写 PDF 路径 / DOI / arXiv 之一', 'warn'); return; }
+  const out = document.getElementById('kbAddOut');
+  out.textContent = '⏳ 正在添加并解析（DOI/arXiv 需联网下载 PDF）…';
+  const d = await api('/api/kb/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!d.ok) { out.textContent = '✗ ' + (d.error || '添加失败'); toast('添加失败', 'err'); return; }
+  out.textContent = '✔ 已入库: ' + d.item.title + (d.item.has_fulltext ? `（全文 ${d.item.pages} 页）` : '（无全文，仅元数据）');
+  document.getElementById('kbPdfPath').value = '';
+  document.getElementById('kbDoi').value = '';
+  document.getElementById('kbArxiv').value = '';
+  kbLoad();
+}
+
+async function kbSearch() {
+  const q = document.getElementById('kbQuery').value.trim();
+  if (!q) { kbLoad(); return; }
+  const d = await api('/api/kb/search?q=' + encodeURIComponent(q) + '&n=30');
+  if (!d.ok) { toast(d.error || '搜索失败', 'err'); return; }
+  const lib = await api('/api/kb/list');
+  const order = new Map((d.results || []).map((r, i) => [r.id, i]));
+  kbItems = (lib.items || []).filter(i => order.has(i.id)).sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
+  document.getElementById('kbStats').textContent = `「${q}」命中 ${kbItems.length} 篇（按相关度）`;
+  renderKbList();
+}
+
+async function kbAsk() {
+  const q = document.getElementById('kbQuestion').value.trim();
+  if (!q) { toast('请输入问题', 'warn'); return; }
+  const ids = document.getElementById('kbAskIds').value.split(',').map(s => s.trim()).filter(Boolean);
+  const btn = document.querySelector('#view-kb button[onclick="kbAsk()"]');
+  busy(btn, true);
+  showPre('kbAnswer', '⏳ 正在基于全文生成回答…');
+  try {
+    const d = await api('/api/kb/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: q, ids: ids.length ? ids : undefined }) });
+    if (!d.ok) { showPre('kbAnswer', '✗ ' + (d.error || '问答失败'), 'err'); return; }
+    let txt = d.answer;
+    if (d.refs && d.refs.length) txt += '\n\n—— 引用出处 ——\n' + d.refs.map(r => '· ' + r.title + (r.page ? '  p.' + r.page : '')).join('\n');
+    showPre('kbAnswer', txt, 'ok');
+  } finally { busy(btn, false); }
+}
+
+async function kbCompare() {
+  const ids = kbSelectedIds();
+  if (ids.length < 2) { toast('请先勾选至少 2 篇文献', 'warn'); return; }
+  const btn = document.querySelector('#view-kb button[onclick="kbCompare()"]');
+  busy(btn, true);
+  showPre('kbCompareOut', '⏳ 正在生成对比分析…');
+  try {
+    const d = await api('/api/kb/compare', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+    if (!d.ok) { showPre('kbCompareOut', '✗ ' + (d.error || '对比失败'), 'err'); return; }
+    showPre('kbCompareOut', d.markdown, 'ok');
+  } finally { busy(btn, false); }
+}
+
+async function kbReview() {
+  const ids = kbSelectedIds();
+  if (!ids.length) { toast('请先勾选文献', 'warn'); return; }
+  const btn = document.querySelector('#view-kb button[onclick="kbReview()"]');
+  busy(btn, true);
+  showPre('kbCompareOut', '⏳ 正在生成综述草稿…');
+  try {
+    const d = await api('/api/kb/review', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, topic: document.getElementById('kbReviewTopic').value.trim() }) });
+    if (!d.ok) { showPre('kbCompareOut', '✗ ' + (d.error || '综述失败'), 'err'); return; }
+    showPre('kbCompareOut', d.markdown, 'ok');
+  } finally { busy(btn, false); }
+}
+
+async function kbExport() {
+  const d = await api('/api/kb/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (!d.ok) { toast(d.error || '导出失败', 'err'); return; }
+  toast('已导出 ' + d.count + ' 条 BibTeX → ' + d.file, 'ok');
+}
+
+async function kbSetStatus(id, status) {
+  const d = await api('/api/kb/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
+  if (!d.ok) toast(d.error || '更新失败', 'err');
+}
+
+async function kbNote(id) {
+  const it = kbItems.find(x => x.id === id);
+  const old = it && it.note ? it.note : '';
+  const text = prompt('文献笔记（Markdown 或纯文本）：', old);
+  if (text === null) return;
+  const d = await api('/api/kb/note', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, text }) });
+  if (!d.ok) { toast(d.error || '笔记保存失败', 'err'); return; }
+  toast('笔记已保存', 'ok');
+  kbLoad();
+}
+
+async function kbRemove(id) {
+  if (!confirm('确定移除这篇文献？全文与索引将一并删除。')) return;
+  const d = await api('/api/kb/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+  if (!d.ok) { toast(d.error || '删除失败', 'err'); return; }
+  toast('已移除', 'ok');
+  kbLoad();
+}
+
 // ── 文献工具 ─────────────────────────────
 async function searchLiterature() {
   const query = document.getElementById('litQuery').value.trim();
@@ -2372,7 +2583,7 @@ async function delegateToAgent() {
   showPre(pre.id, '正在委托 DSH Agent 执行…（可能需要数分钟,请耐心等待）', '');
   const btn = event?.target; if (btn) busy(btn, true);
   const d = await api('/api/agent/delegate', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ instruction, cwd, preset:'evolution', timeout:300 }) });
+    body: JSON.stringify({ instruction, cwd, timeout:300 }) });
   if (btn) busy(btn, false);
   if (d.error) { showPre(pre.id, '错误: ' + d.error, 'err'); return; }
   let out = d.text || '';

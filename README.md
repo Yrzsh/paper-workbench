@@ -5,11 +5,13 @@
 
 > **可选依赖 DSH Agent**：若本机已安装 [DSH](https://github.com/)（端口 3080），AI 生成会优先委托给 Agent 以利用技能系统；未安装时自动回退到 OpenAI 兼容直连 LLM，工作台完全独立可用。
 
+> **定位声明**：工作台定位 = **AI 干 80% 体力活、人守 20% 核心判断**的效率倍增器——检索/搭架/起草/渲染/润色/排版/拆审稿意见交给工作台，方向取舍/故事线/学术观点/图表结论/术语把关/投稿核对/回复策略由人守住。可投稿的文章 = 人的判断 + AI 的体力；AI 是效率倍增器，不是自动出稿机。分工总纲（环节级分工表 + 八步人工判断点）唯一权威源在 `flow.md`「总纲」节，本文件不复制表格。
+
 
 引擎目录: ~/.dsh/papers/workbench/ (本目录)
-配套技能: ~/.dsh/skills/paper-workbench/SKILL.md (agent 操作协议,全局可发现)
-自动化流水线技能: ~/.dsh/skills/paper-pipeline/SKILL.md (Harness 原生全自动编排)
-Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipeline.mjs
+委托纪律: 核心纪律(契约锁定/引文池/表格程序化渲染/摘要后置/图表路由)已内联到 staged_gen.gen_delegate 委托提示词,不再依赖 ~/.dsh/skills/ 下的技能文件(原 paper-pipeline/paper-staged-gen 技能引用已下线)
+Agent 预设: dsh_bridge 从 ~/.dsh/settings.yaml 的 agent-presets.default 动态解析(逐行解析不依赖 yaml 库;文件缺失/解析失败时回退硬编码预设;evolution 预设已下线)
+子代理并行会话池: dsh_bridge 内置会话池 acquire_session/release_session/pool_status(容量 POOL_CAPACITY=4, 长期复用不每任务新建, 池状态落盘 .dsh_workbench_pool.json), 供 parallel_gen 波内并发取用
 期刊知识库: ~/.dsh/papers/awesome-journal-skills/ (743 期刊,按需读取)
 
 ## 组成
@@ -25,6 +27,9 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 - workbench_mcp.py — **跨生态 MCP 服务**(stdio):任何支持 MCP 的 agent(Claude Code/Cursor/Codex/Qoder/TRAE/DSH)注册后可自主调用全部工作台工具与 500+ 学术技能;所有工具调用写入 data/tool_ledger.jsonl 台账,process_audit 比对产物修改时间暴露"绕过工具链的直接修改"
 - register_mcp.py — 一键注册/注销 paper-workbench MCP 到本机各 agent 生态(Qoder/Cursor/Codex 自动写入,Claude Code/TRAE 打印配置片段)
 - runner.py — 任务派发层(方案B):收到写论文指令生成八步任务书(flow.md 协议),派发给 dsh/claude/codex 执行者;强制检索/门禁/绘图/导出走工作台 MCP(防阳奉阴违),全程台账留痕
+- subagent_writer.py — 经 dsh 子代理会话的可选章节写作通道(任务卡派发+输出协议回收+同套段级门禁,子代理产出无信任豁免;派发台账 draft/orchestration/dispatch-log.jsonl;入口 `generate section --via subagent`)
+- integration_qc.py — 整合质检(纯机械/确定性,零 LLM):引用首现确定性重编号/契约术语归一报告/衔接缺口定点补丁清单;CLI `python integration_qc.py <项目> [--apply-refs] [--json]`,报告写入 manuscript/qc_report.json
+- parallel_gen.py — 依赖图驱动的并行分段写作: dependency_graph 拓扑分波(_topo_waves, 环依赖降级末波)+波内会话池并发+尾部摘要锚点注入下游任务卡+失败降级 staged_gen.gen_section 单体路径; 入口 `wb.py generate parallel [--concurrency N] [--timeout S]`（会话池在 dsh_bridge, 容量 4）
 - web/ — 桌面风格本地 Web UI + API(项目/技能/数据分析/AI 助手)
   - server.py — HTTP 服务(默认 8123)
   - index.html — 桌面风格前端
@@ -47,7 +52,7 @@ Harness 工具: ~/.dsh/.agent-presets/evolution/paper-workbench.mjs + paper-pipe
 `process_audit` 比对稿件修改时间与台账——修改晚于最近 quality_check 判
 P1(unverified_edit),晚于一切后处理工具判 P0(bypassed_toolchain),
 近 7 天活跃修改但零技能登记判 P2(no_skill_engagement)。工具纪律详见
-~/.dsh/skills/paper-workbench/SKILL.md「工具纪律」节。
+本仓库 flow.md「工具纪律」节。
 
 ## 快速开始
 
@@ -87,14 +92,18 @@ P1(unverified_edit),晚于一切后处理工具判 P0(bypassed_toolchain),
     python wb.py import 稿件.docx|.pdf   # 导入外部稿件 → manuscript/imported_*.md
     python wb.py generate init            # 分批生成: 初始化 draft/ 结构
     python wb.py generate contract [--ai] # 生成契约(范围/大纲/图表契约/引文分配/术语), 人工锁定
-    python wb.py generate section --sid S1 [--dry-run|--accept]  # 分段生成(段级门禁+重试)
+    python wb.py generate section --sid S1 [--via normal|subagent] [--dry-run|--accept]  # 分段生成(段级门禁+重试); --via subagent 经 dsh 子代理会话派发(产出无信任豁免,同套门禁),不传则 ai_client 直连原路径不变
+    python wb.py generate parallel [--concurrency N] [--timeout S]  # 并行分段写作: 依赖图拓扑分波+会话池(容量4)并发+摘要锚点+失败降级单体路径(前置同 section: 契约必须已锁定)
     python wb.py generate status          # 段级进度
     python wb.py generate assemble        # 拼装(自动按契约插入已渲染表格、前置摘要产物)
     python wb.py generate tables          # S7: 渲染 draft/tables/*.json → 标准管道表(校验后插入)
     python wb.py generate tables --extract [--src 文件]  # 从现有稿件提取管道表 → JSON(迁移)
     python wb.py generate tables --gen --tid "Table 1"   # 委托 AI 按契约产行数据 JSON
     python wb.py generate abstract [--dry-run]  # S6: 摘要后置生成(基于各段摘要)+论断对齐校验
-    python wb.py generate delegate        # 三期: 委托 DSH Agent 按 paper-staged-gen 技能编排全流程
+    python wb.py generate delegate        # 三期: 委托 DSH Agent 编排全流程(核心纪律内联在委托提示词,不依赖技能文件)
+    python wb.py litmap "方向" [--dir 项目目录]   # 选题文献地图(可选前置增强,不计入门禁);模块实现为独立文件 litmap.py,wb.py 薄委托注册
+    python wb.py rebuttal [--dir 项目目录]        # 审稿回复逐条草稿(可选增强,不计入门禁;策略与语气由人定);模块实现为独立文件 rebuttal.py,wb.py 薄委托注册
+    python integration_qc.py <项目> [--apply-refs] [--json]  # 整合质检(机械/确定性,默认只报告不写盘; 引用重编号为确定性代码禁止 LLM)
 
 任意目录运行需 --dir <项目路径>;未指定时自动发现 ~/.dsh/papers 下的唯一项目。
 

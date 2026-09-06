@@ -1190,6 +1190,51 @@ def cmd_refs_fix(args):
     refs_pipeline.cmd_fix(args)
 
 
+def cmd_rebuttal(args):
+    """审稿意见回复草稿（委托 rebuttal）。"""
+    proj = ensure_project(args)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import rebuttal
+    except ImportError as e:
+        print(f"✗ rebuttal 不可用: {e}")
+        sys.exit(1)
+    args.dir = str(proj)
+    rebuttal.cmd_rebuttal(args)
+
+
+def cmd_litmap(args):
+    """选题文献地图：主题聚类+年份分布+缺口候选（委托 litmap）。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import litmap
+    except ImportError as e:
+        print(f"✗ litmap 不可用: {e}")
+        sys.exit(1)
+    if not getattr(args, "standalone", False):
+        proj = ensure_project(args)
+        args.dir = str(proj)
+    litmap.cmd_litmap(args)
+
+
+def cmd_kb(args):
+    """文献学习知识库：委托 litkb（子命令透传，见 litkb.py）。"""
+    engine = Path(__file__).resolve().parent
+    cmd = [sys.executable, str(engine / "litkb.py")] + (args.raw or [])
+    import subprocess
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        print(f"✗ litkb 执行超时（>{args.timeout}s）。AI 委托可能较慢，可缩小范围重试。")
+        sys.exit(1)
+    if r.stdout:
+        sys.stdout.write(r.stdout)
+    if r.stderr:
+        sys.stderr.write(r.stderr)
+    sys.exit(r.returncode)
+
+
 def cmd_generate(args):
     """分批生成管线：契约先行 + 分段生成 + 段间门禁（见 分批生成方案）。"""
     proj = ensure_project(args)
@@ -1208,13 +1253,29 @@ def cmd_generate(args):
         if args.accept and not getattr(args, "reason", None):
             print("✗ --accept 必须带 --reason（说明为何跳过门禁, 理由会写入 gen_state 与台账）")
             sys.exit(1)
-        r = sg.gen_section(proj, args.sid, dry_run=args.dry_run, accept=args.accept, retry=args.retry,
-                           accept_reason=getattr(args, "reason", None))
-        if r.get("prompt"):
-            print(r["prompt"])
-            return
-        for i in r.get("issues", []):
-            print(f"  [{i['severity']}] {i['type']}: {i['msg']}")
+        if getattr(args, "via", "normal") == "subagent" and args.accept:
+            # 子代理通道未实现 --accept 语义, 显式报错（此前静默忽略, 用户以为跳过了门禁）
+            print("✗ --via subagent 通道暂不支持 --accept（请走默认通道, 或去掉 --accept 正常过门禁）")
+            sys.exit(1)
+        if getattr(args, "via", "normal") == "subagent":
+            # 可选通道: 经 dsh 子代理会话写作（产出无信任豁免, 仍过同套门禁）；
+            # 不传 --via 时此分支不进, 原路径逐字节不变
+            import subagent_writer
+            r = subagent_writer.gen_section_via_subagent(proj, args.sid, timeout=args.timeout,
+                                                         retry=args.retry, dry_run=args.dry_run)
+            if r.get("prompt"):
+                print(r["prompt"])
+                return
+            for i in r.get("issues", []):
+                print(f"  [{i['severity']}] {i['type']}: {i['msg']}")
+        else:
+            r = sg.gen_section(proj, args.sid, dry_run=args.dry_run, accept=args.accept, retry=args.retry,
+                               accept_reason=getattr(args, "reason", None))
+            if r.get("prompt"):
+                print(r["prompt"])
+                return
+            for i in r.get("issues", []):
+                print(f"  [{i['severity']}] {i['type']}: {i['msg']}")
     elif act == "status":
         r = sg.gen_status(proj)
         if r.get("ok"):
@@ -1240,6 +1301,13 @@ def cmd_generate(args):
         r = sg.gen_delegate(proj, timeout=args.timeout)
         if r.get("ok") and r.get("text"):
             print(r["text"])
+    elif act == "parallel":
+        import parallel_gen
+        r = parallel_gen.gen_parallel(proj, concurrency=args.concurrency,
+                                      timeout=args.timeout)
+        for sid, o in (r.get("sections") or {}).items():
+            print("  %s [%s] %s via=%s" % (sid, o.get("status", "?"),
+                                            o.get("file", ""), o.get("via", "parallel")))
     else:
         print(f"✗ 未知动作: {act}")
         sys.exit(1)
@@ -1312,8 +1380,31 @@ def main():
     p.add_argument("--max", type=int, default=60, help="标题反查上限")
     p.set_defaults(fn=cmd_refs_fix)
 
+    p = sub.add_parser("rebuttal", help="审稿意见回复草稿(point-by-point,见 rebuttal.py)")
+    p.add_argument("action", nargs="?", default="draft", choices=["draft", "reparse"],
+                   help="draft=生成草稿; reparse=按人工编辑后的 items.json 重渲染")
+    p.add_argument("--src", default=None, help="外部审稿信文件(缺省读 review/mock-reviews.md + tasks.md)")
+    p.add_argument("--gen", action="store_true", help="委托 AI 填 Response 草稿(标草稿-待人定稿,不自动应用)")
+    p.add_argument("--dir", default=None, help="论文项目目录(默认自动查找)")
+    p.set_defaults(fn=cmd_rebuttal)
+
+    p = sub.add_parser("litmap", help="选题文献地图:主题聚类+年份分布+缺口候选(见 litmap.py)")
+    p.add_argument("--refs", default=None, help="references.md 路径(缺省读项目 framework/references.md)")
+    p.add_argument("--query", default=None, help="在线检索关键词补充文献池(默认关,失败明确报错)")
+    p.add_argument("--limit", type=int, default=20, help="--query 最大条数")
+    p.add_argument("--standalone", action="store_true", help="独立模式(不依赖论文项目)")
+    p.add_argument("--rebuild", action="store_true", help="忽略增量缓存,全量重算")
+    p.add_argument("--out", default=None, help="litmap.md 输出路径")
+    p.add_argument("--dir", default=None, help="论文项目目录(默认自动查找)")
+    p.set_defaults(fn=cmd_litmap)
+
+    p = sub.add_parser("kb", help="文献学习知识库: add/list/search/ask/compare/review/rank/note/status/remove/export (见 litkb.py)")
+    p.add_argument("raw", nargs=argparse.REMAINDER, help="litkb 子命令及参数(直接透传)")
+    p.add_argument("--timeout", type=int, default=600, help="透传子命令超时秒数(默认 600)")
+    p.set_defaults(fn=cmd_kb)
+
     p = sub.add_parser("generate", help="分批生成管线(契约先行/分段生成/门禁/拼装)")
-    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble", "tables", "abstract", "delegate"])
+    p.add_argument("action", choices=["init", "contract", "section", "status", "assemble", "tables", "abstract", "delegate", "parallel"])
     p.add_argument("--sid", default=None, help="section 动作的段号(如 S1)")
     p.add_argument("--ai", action="store_true", help="contract: 委托 AI 起草")
     p.add_argument("--dry-run", action="store_true", help="section: 只输出 prompt 不调模型")
@@ -1327,6 +1418,10 @@ def main():
     p.add_argument("--src", default=None, help="tables --extract: 源 Markdown(默认 manuscript/main.md)")
     p.add_argument("--max-words", type=int, default=250, help="abstract: 摘要词数上限")
     p.add_argument("--timeout", type=int, default=1800, help="delegate: Agent 超时秒数")
+    p.add_argument("--via", default="normal", choices=["normal", "subagent"],
+                   help="section: 写作通道（normal=ai_client 直连, 默认; subagent=经 dsh 子代理会话）")
+    p.add_argument("--concurrency", type=int, default=4,
+                   help="parallel: 波内并发数(默认 4, 与会话池容量一致)")
     p.add_argument("--dir", default=None, help="指定项目目录(默认自动发现)")
     p.set_defaults(fn=cmd_generate)
 

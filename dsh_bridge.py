@@ -13,7 +13,43 @@ import urllib.request
 import urllib.error
 
 DSH_URL = "http://127.0.0.1:3080"
-DEFAULT_PRESET = "evolution"
+_FALLBACK_PRESET = "router-flash"  # settings.yaml 缺失/解析失败时的硬编码回退预设
+
+
+def _resolve_default_preset(fallback=_FALLBACK_PRESET):
+    """从 ~/.dsh/settings.yaml 读取默认 agent 预设（标准库逐行解析，不依赖 yaml 库）。
+
+    定位顶层 agent-presets 配置块下的 default 子键，例如：
+        agent-presets:
+          default: router-flash
+    文件不存在或解析失败时回退硬编码 fallback，避免写死已失效的预设名。
+    """
+    path = os.path.join(os.path.expanduser("~"), ".dsh", "settings.yaml")
+    try:
+        with open(path, encoding="utf-8") as f:
+            in_block = False
+            for raw in f:
+                line = raw.rstrip("\n")
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if not line[:1].isspace():
+                    # 顶层键：进入/离开 agent-presets 块
+                    in_block = (stripped == "agent-presets:")
+                    continue
+                if in_block and ":" in stripped:
+                    key, _, val = stripped.partition(":")
+                    if key.strip() == "default":
+                        val = val.strip().strip("'\"")
+                        if val:
+                            return val
+    except Exception:
+        pass
+    return fallback
+
+
+# 模块级常量语义保持不变（导入时一次性解析），create_session 默认参数行为不受影响
+DEFAULT_PRESET = _resolve_default_preset()
 DEFAULT_TIMEOUT = 300
 POLL_INTERVAL = 3
 # 复用会话的缓存文件（dsh 无 session.close RPC，每次新建会话会累积孤儿）
@@ -231,20 +267,66 @@ def _get_or_create_session(preset=DEFAULT_PRESET, cwd=None):
     return sid
 
 
-def delegate_task(instruction, cwd=None, preset=DEFAULT_PRESET, timeout=DEFAULT_TIMEOUT):
-    """端到端委托:复用会话→记录 seq 边界→发送提示→只提取本轮响应。"""
-    session_id = _get_or_create_session(preset=preset, cwd=cwd)
-    # 发送前记录最大 seq,复用会话时只提取本轮新产生的事件
-    since_seq = 0
+# 串行通道跨调用互斥（O_EXCL 文件锁 + 轮询）:
+# subagent_writer 与 web 委托/gen_delegate 共用单会话缓存 .dsh_workbench_session,
+# 不互斥时两路 send_prompt 会在同一会话上交叉, 造成响应串扰。
+_SESSION_LOCK_FILE = _SESSION_CACHE_FILE + ".lock"
+
+
+def _acquire_serial_lock(timeout=1800, poll=0.5, stale=3600):
+    """获取串行通道锁（O_EXCL 文件锁, 跨进程/线程有效）; timeout 内拿不到则报错, 不无限等。
+    锁文件存在超过 stale 秒视为持有进程崩溃残留, 强拆接管, 防死锁。"""
+    deadline = time.time() + timeout
+    while True:
+        try:
+            fd = os.open(_SESSION_LOCK_FILE, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                os.write(fd, str(os.getpid()).encode("utf-8"))
+            finally:
+                os.close(fd)
+            return
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(_SESSION_LOCK_FILE) > stale:
+                    os.remove(_SESSION_LOCK_FILE)
+                    continue
+            except Exception:
+                pass
+            if time.time() > deadline:
+                raise RuntimeError("串行通道互斥等待超时（.dsh_workbench_session 正被另一路委托占用）")
+            time.sleep(poll)
+
+
+def _release_serial_lock():
+    """释放串行通道锁（删除失败静默; 陈旧锁由 _acquire_serial_lock 的 stale 逻辑兜底接管）。"""
     try:
-        hist = get_history(session_id, max_messages=200)
-        since_seq = _get_max_seq(hist.get("events", []))
+        os.remove(_SESSION_LOCK_FILE)
     except Exception:
+        pass
+
+
+def delegate_task(instruction, cwd=None, preset=DEFAULT_PRESET, timeout=DEFAULT_TIMEOUT):
+    """端到端委托:复用会话→记录 seq 边界→发送提示→只提取本轮响应。
+
+    全程持串行通道互斥锁: 单会话缓存被 subagent 通道与 web 委托通道共用,
+    不互斥时两路 send_prompt 交叉会造成串扰; finally 保证释放, 陈旧锁超时接管不死锁。
+    """
+    _acquire_serial_lock(timeout=max(int(timeout), 60))
+    try:
+        session_id = _get_or_create_session(preset=preset, cwd=cwd)
+        # 发送前记录最大 seq,复用会话时只提取本轮新产生的事件
         since_seq = 0
-    send_prompt(session_id, instruction)
-    result = wait_for_response(session_id, timeout=timeout, since_seq=since_seq)
-    result["sessionId"] = session_id
-    return result
+        try:
+            hist = get_history(session_id, max_messages=200)
+            since_seq = _get_max_seq(hist.get("events", []))
+        except Exception:
+            since_seq = 0
+        send_prompt(session_id, instruction)
+        result = wait_for_response(session_id, timeout=timeout, since_seq=since_seq)
+        result["sessionId"] = session_id
+        return result
+    finally:
+        _release_serial_lock()
 
 
 def list_sessions():
@@ -260,3 +342,107 @@ def list_sessions():
             "cwd": s.get("cwd", ""),
         })
     return out
+
+
+
+# ─────────────────────────── 会话池（并行生成专用） ───────────────────────────
+#
+# 与单会话缓存（_get_or_create_session）完全独立，互不干扰：
+#   - 单会话缓存供 delegate_task 串行复用，语义不变；
+#   - 会话池供 parallel_gen 多线程并发取用：容量固定、长期复用，
+#     不每任务新建会话（dsh 无 session.close RPC，新建会累积孤儿）。
+#
+# 池状态落盘: .dsh_workbench_pool.json（与 .dsh_workbench_session 同目录）
+#   {"capacity": 4, "sessions": [sid, ...], "in_use": {sid: 时间戳}}
+
+import threading as _threading  # noqa: E402  仅池函数使用, 不扩大上方单会话路径的导入面
+
+_POOL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".dsh_workbench_pool.json")
+POOL_CAPACITY = 4   # 默认容量: 实测 6 会话并发 100% 成功, 4 为稳妥的固定复用值
+_POOL_LOCK = _threading.Lock()
+
+
+def _pool_load():
+    """读池状态文件; 不存在/损坏时返回空结构。"""
+    try:
+        with open(_POOL_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {"capacity": int(data.get("capacity", POOL_CAPACITY)),
+                    "sessions": [s for s in data.get("sessions", []) if s],
+                    "in_use": dict(data.get("in_use", {}))}
+    except Exception:
+        pass
+    return {"capacity": POOL_CAPACITY, "sessions": [], "in_use": {}}
+
+
+def _pool_save(state):
+    """池状态原子落盘（先写临时文件再替换, 防并发写坏）。"""
+    tmp = _POOL_FILE + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, _POOL_FILE)
+    except Exception:
+        pass
+
+
+def _pool_ensure_sessions(state, preset=DEFAULT_PRESET, cwd=None):
+    """启动/取用前校验：池中会话必须仍存在于 dsh（dsh 重启会丢）,
+    不存在则重建；槽位不足容量时也补齐到容量。"""
+    live_ids = {s.get("sessionId") for s in list_sessions()}
+    kept = []
+    for sid in state["sessions"]:
+        if sid in live_ids:
+            kept.append(sid)
+        else:
+            state["in_use"].pop(sid, None)  # 会话已消失, 占用记录一并清除
+    state["sessions"] = kept
+    while len(state["sessions"]) < state["capacity"]:
+        state["sessions"].append(create_session(preset=preset, cwd=cwd))
+
+
+def acquire_session(preset=DEFAULT_PRESET, cwd=None, wait=True, wait_timeout=600, lease_timeout=1800):
+    """从池中取一个空闲会话（线程安全）; 池不足容量时先补齐会话。
+    全部被占用且 wait=True 时轮询等待释放; wait=False 时无空闲直接返回空串。
+    lease_timeout: 占用租约上限秒数（默认 1800 = 2× 单段 timeout, 调用方可按 2×timeout 传入）;
+    in_use 中超过租约的占用强制回收——防持有进程被杀后占用永久残留导致空等 600s。"""
+    deadline = time.time() + wait_timeout
+    while True:
+        with _POOL_LOCK:
+            state = _pool_load()
+            _pool_ensure_sessions(state, preset=preset, cwd=cwd)
+            # 租约回收: 超阈值的占用强制释放（持有进程可能已死）
+            now = time.time()
+            for sid0 in list(state["in_use"]):
+                try:
+                    expired = now - float(state["in_use"].get(sid0)) > lease_timeout
+                except Exception:
+                    expired = True  # 时间戳缺失/损坏 → 直接回收
+                if expired:
+                    state["in_use"].pop(sid0, None)
+            for sid in state["sessions"]:
+                if sid not in state["in_use"]:
+                    state["in_use"][sid] = time.time()
+                    _pool_save(state)
+                    return sid
+            _pool_save(state)
+        if not wait or time.time() > deadline:
+            return ""
+        time.sleep(2)
+
+
+def release_session(session_id):
+    """归还会话到池中（仅清占用标记; 会话本身长期保留复用）。"""
+    if not session_id:
+        return
+    with _POOL_LOCK:
+        state = _pool_load()
+        state["in_use"].pop(session_id, None)
+        _pool_save(state)
+
+
+def pool_status():
+    """返回池状态快照 {capacity, sessions, in_use}（诊断用）。"""
+    with _POOL_LOCK:
+        return _pool_load()

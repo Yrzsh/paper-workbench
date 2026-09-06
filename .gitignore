@@ -26,6 +26,8 @@ __pycache__/
 
 # === 本地状态/会话文件 ===
 .dsh_workbench_session
+.dsh_workbench_session.lock
+.dsh_workbench_pool.json
 .last-project
 .write_test
 *.log

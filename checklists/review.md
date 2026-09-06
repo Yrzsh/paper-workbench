@@ -12,3 +12,4 @@
 - [ ] 7. 期刊格式 preflight(对应期刊 submission skill / preflight-check)→ review/format.md
 - [ ] 8. 原创性检查(check-originality)→ review/originality.md
 - [ ] 问题清单 P0/P1 全部关闭,review/final-report.md 已生成(含修改记录与投稿结论)
+- 可选检查项: 审稿意见回复草稿（rebuttal）→ review/rebuttal/draft.md（可选，不计入门禁）

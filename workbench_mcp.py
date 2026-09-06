@@ -375,8 +375,9 @@ def export_docx(md_path: str, out_path: str = "") -> str:
 # ─────────────────────────── 过程审计（防绕过） ───────────────────────────
 
 # 后处理链工具集：稿件被直接修改后, 这些工具的台账记录证明处理链被真实执行
+# integration_qc: --apply-refs 会改写 main.md, 其台账记录同样证明处理链被执行（任务18 #9）
 _POST_TOOLS = {"quality_check", "mechanical_fix", "record_skill_use", "figure_render",
-               "export_docx", "used_refs", "lang_check", "read_skill"}
+               "export_docx", "used_refs", "lang_check", "read_skill", "integration_qc"}
 
 
 @mcp.tool()

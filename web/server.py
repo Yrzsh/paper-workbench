@@ -60,6 +60,7 @@ import toolbox
 import data2paper
 import imagegen_bridge
 import dsh_bridge
+import litkb
 
 STAGE_LABEL = wb.STAGE_LABEL
 
@@ -782,6 +783,41 @@ class Handler(BaseHTTPRequestHandler):
             # 只读状态查询(掩码回显); 写入走既有 POST /api/tools/sci_figure/settings
             code, payload = images_settings_status()
             return self._send_json(code, payload)
+        if path == "/api/kb/list":
+            # 文献库列表（可选 ?q= 关键词过滤 / ?status= 状态过滤）
+            items = litkb._load_library()
+            q = qs.get("q", [""])[0].strip().lower()
+            st = qs.get("status", [""])[0].strip()
+            if q:
+                hits = {r["id"] for r in litkb.search_docs(q, n=200)}
+                items = [i for i in items if i["id"] in hits or (i.get("title") or "").lower().find(q) >= 0]
+            if st:
+                items = [i for i in items if i.get("status") == st]
+            items.sort(key=lambda x: x.get("added_at", ""), reverse=True)
+            return self._send_json(200, {"ok": True, "items": items, "count": len(items)})
+        if path == "/api/kb/search":
+            q = qs.get("q", [""])[0].strip()
+            n = int(qs.get("n", ["10"])[0] or 10)
+            if not q:
+                return self._send_json(400, {"error": "缺少 q 参数"})
+            return self._send_json(200, {"ok": True, "results": litkb.search_docs(q, n=n)})
+        if path == "/api/kb/rank":
+            q = qs.get("q", [""])[0].strip()
+            n = int(qs.get("n", ["10"])[0] or 10)
+            if not q:
+                return self._send_json(400, {"error": "缺少 q 参数"})
+            return self._send_json(200, {"ok": True, "results": litkb.rank(q, n=n)})
+        if path == "/api/kb/status":
+            items = litkb._load_library()
+            from collections import Counter
+            st = Counter(i.get("status", "unread") for i in items)
+            return self._send_json(200, {
+                "ok": True,
+                "count": len(items),
+                "with_fulltext": sum(1 for i in items if i.get("has_fulltext")),
+                "total_pages": sum(i.get("pages", 0) for i in items),
+                "by_status": dict(st),
+            })
         return self._send_json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1433,13 +1469,115 @@ class Handler(BaseHTTPRequestHandler):
             if not dsh_bridge.is_available():
                 return self._send_json(503, {"error": "DSH Agent 不可达,请确认 dsh 已启动 (端口 3080)"})
             cwd = (body.get("cwd") or "").strip() or None
-            preset = (body.get("preset") or "evolution").strip()
+            preset = (body.get("preset") or "").strip() or dsh_bridge.DEFAULT_PRESET
             timeout = int(body.get("timeout") or 300)
             try:
                 result = dsh_bridge.delegate_task(instruction, cwd=cwd, preset=preset, timeout=timeout)
                 return self._send_json(200, result)
             except Exception as e:
                 return self._send_json(200, {"text": "", "error": str(e)})
+
+        # ── 文献知识库 (litkb) ──────────────────────────────────────────
+        if url.path == "/api/kb/add":
+            tags = [t.strip() for t in str(body.get("tag") or "").split(",") if t.strip()]
+            src = (body.get("pdf") or "").strip()
+            doi = (body.get("doi") or "").strip()
+            aid = (body.get("arxiv") or "").strip()
+            try:
+                if doi:
+                    item = litkb.add_doi(doi, tags=tags)
+                elif aid:
+                    item = litkb.add_arxiv(aid, tags=tags)
+                elif src:
+                    item = litkb.add_pdf_file(src, tags=tags)
+                else:
+                    return self._send_json(400, {"error": "请提供 pdf 路径 / doi / arxiv 三者之一"})
+                return self._send_json(200, {"ok": True, "item": item})
+            except Exception as e:
+                return self._send_json(400, {"error": str(e)})
+        if url.path == "/api/kb/ask":
+            q = (body.get("question") or "").strip()
+            if not q:
+                return self._send_json(400, {"error": "question 不能为空"})
+            ids = None
+            raw = body.get("ids")
+            if isinstance(raw, list) and raw:
+                ids = [str(i).strip() for i in raw if str(i).strip()]
+            try:
+                return self._send_json(200, {"ok": True, **litkb.ask(q, ids=ids,
+                                       n_docs=int(body.get("n_docs") or 3))})
+            except Exception as e:
+                return self._send_json(200, {"ok": False, "error": str(e)})
+        if url.path == "/api/kb/compare":
+            raw = body.get("ids")
+            if isinstance(raw, list) and len(raw) >= 2:
+                ids = [str(i).strip() for i in raw if str(i).strip()]
+            else:
+                return self._send_json(400, {"error": "compare 需要至少 2 个 ids"})
+            try:
+                return self._send_json(200, {"ok": True, "markdown": litkb.compare(ids)})
+            except Exception as e:
+                return self._send_json(200, {"ok": False, "error": str(e)})
+        if url.path == "/api/kb/review":
+            raw = body.get("ids")
+            ids = [str(i).strip() for i in raw if str(i).strip()] if isinstance(raw, list) and raw else []
+            if not ids:
+                return self._send_json(400, {"error": "review 需要至少 1 个 id"})
+            try:
+                r = litkb.review(ids, topic=str(body.get("topic") or ""),
+                                 out=body.get("out") or None)
+                return self._send_json(200, {"ok": True, **r})
+            except Exception as e:
+                return self._send_json(200, {"ok": False, "error": str(e)})
+        if url.path == "/api/kb/note":
+            kid = (body.get("id") or "").strip()
+            text = str(body.get("text") or "")
+            if not kid:
+                return self._send_json(400, {"error": "id 不能为空"})
+            items = litkb._load_library()
+            it = litkb._find_item(items, kid)
+            if not it:
+                return self._send_json(404, {"error": f"未找到文献: {kid}"})
+            it["note"] = text
+            litkb._save_library(items)
+            return self._send_json(200, {"ok": True, "note": text})
+        if url.path == "/api/kb/status":
+            kid = (body.get("id") or "").strip()
+            if not kid:
+                return self._send_json(400, {"error": "id 不能为空"})
+            items = litkb._load_library()
+            it = litkb._find_item(items, kid)
+            if not it:
+                return self._send_json(404, {"error": f"未找到文献: {kid}"})
+            st = (body.get("status") or "").strip()
+            if st in ("unread", "reading", "read"):
+                it["status"] = st
+                litkb._save_library(items)
+            return self._send_json(200, {"ok": True, "item": it})
+        if url.path == "/api/kb/remove":
+            kid = (body.get("id") or "").strip()
+            if not kid:
+                return self._send_json(400, {"error": "id 不能为空"})
+            items = litkb._load_library()
+            it = litkb._find_item(items, kid)
+            if not it:
+                return self._send_json(404, {"error": f"未找到文献: {kid}"})
+            items = [i for i in items if i["id"] != it["id"]]
+            litkb._save_library(items)
+            con = litkb._db()
+            con.execute("DELETE FROM fts_doc WHERE id=?", (it["id"],))
+            con.execute("DELETE FROM fts_para WHERE doc_id=?", (it["id"],))
+            con.commit()
+            con.close()
+            return self._send_json(200, {"ok": True})
+        if url.path == "/api/kb/export":
+            items = litkb._load_library()
+            if not items:
+                return self._send_json(200, {"ok": False, "error": "文献库为空"})
+            out = str(_engine_root() / "data" / "litkb" / "export.md")
+            md = "# 文献库导出（litkb）\n\n```bibtex\n" + litkb.export_bibtex(items) + "\n```\n"
+            Path(out).write_text(md, encoding="utf-8")
+            return self._send_json(200, {"ok": True, "file": out, "count": len(items)})
         return self._send_json(404, {"error": "not found"})
 
 
