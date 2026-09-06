@@ -228,7 +228,9 @@ def _template_for(rel, ptype):
 
 def cmd_init(args):
     """初始化一个新论文项目(脚手架)。"""
-    parent = Path(args.dir).resolve() if args.dir else Path.cwd().resolve()
+    # 缺省落 ~/.dsh/papers（GOAL/README 规定位置）——此前用 cwd, 从引擎目录运行时
+    # 会把项目建进 git 仓库（中国被毛孢 8-29 事故根因）。显式 --dir 仍可覆盖。
+    parent = Path(args.dir).resolve() if args.dir else (Path.home() / ".dsh" / "papers")
     parent.mkdir(parents=True, exist_ok=True)
     topic = args.topic.strip()
     slug = slugify(topic)
