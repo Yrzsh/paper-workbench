@@ -36,21 +36,57 @@ Paper Workbench 的答案是把属性分成两类分别对待：
 > 实测记录见 v2.0.0 Release 页：真实项目 87 条参考文献
 > 经升级后核验抓出 5 处年份/期刊级字段偏差——这类错误曾以 "verified ✅" 状态漏过人工评审。
 
-## 快速开始
+## 开始使用（零基础教程）
 
-要求 Python 3.10+，核心零第三方依赖（图例/导出等可选增强见下文）。
+从没打开过命令行也没关系，跟着做三分钟跑起来。熟悉命令行的可以直接跳到「工具体系」。
 
-```bash
-python wb.py init "基于原生质体融合技术的优良菌株选育" --journal "Applied Microbiology and Biotechnology"
-python wb.py next            # 当前阶段该做什么
-python wb.py check research 1   # 完成一项勾一项（自动附证据凭据）
-python wb.py stage journal   # 产物+检查点+凭据齐备才能推进（--force 越权必留痕）
-python wb.py doctor          # 健康诊断：缺什么、什么陈旧、凭据构成一目了然
-python smoke_test.py         # 135 项回归自测
+### 第 1 步 · 安装 Python（只需一次）
+
+1. 打开 https://www.python.org/downloads/ ，点击下载黄色按钮安装最新版 Python
+2. 安装第一屏**务必勾选 `Add python.exe to PATH`**，再点 Install
+3. 验证：按键盘 `Win + R`，输入 `cmd` 回车，在黑色窗口里输入 `python --version` 回车——
+   显示 `Python 3.1x.x` 即成功
+
+### 第 2 步 · 下载工作台
+
+点本页右上角绿色 **`<> Code`** 按钮 → **`Download ZIP`**，把压缩包解压到任意位置
+（例如 `D:\paper-workbench`）。
+
+### 第 3 步 · 进入解压目录（免敲 cd 的技巧）
+
+打开解压出来的文件夹，点一下窗口顶部的**地址栏**，把里面的路径删掉、输入 `cmd` 后回车——
+黑色终端就直接在这个目录里打开了。
+
+### 第 4 步 · 跑起第一个论文项目
+
+在终端里逐行输入下面两条命令（每输一条按一次回车；把"我的第一篇论文"换成你的题目）：
+
+```
+python wb.py init "我的第一篇论文"
+python wb.py next
 ```
 
-项目就是一个目录：`research/ journal/ framework/ data/ manuscript/ review/ submit/` 加
-`state.json`（状态机）与 `STATE.md`（人类可读进度+凭据标注）。
+`next` 会告诉你现在该做什么。整个流程共六个阶段：**文献调研 → 定期刊 → 搭框架 → 写作 → 审查 → 投稿**。
+每完成阶段清单上的一件事就勾选一项（如 `python wb.py check research 1`），
+全部勾完推进阶段：`python wb.py stage journal`——材料不齐时它会拦住你并说明缺什么；
+任何时候输入 `python wb.py doctor` 都是一次全面体检。
+
+### 想用鼠标操作？
+
+双击文件夹里的 **`web\start-workbench.bat`**，浏览器打开 `http://127.0.0.1:8123`：
+建项目、勾检查点、看稿件、跑质量检查全在网页上完成。
+也可双击 **`启动桌面版.bat`** 用独立窗口版。
+
+### 出错了怎么办
+
+| 现象 | 解决 |
+|---|---|
+| `'python' 不是内部或外部命令` | 安装 Python 时没勾 Add to PATH，重新安装并勾选 |
+| 引用核验/检索显示 `Pending` 或超时 | 本机网络访问不到国外学术接口，不影响其他功能，可稍后重跑 |
+| 想确认一切正常 | 终端运行 `python smoke_test.py`，看到 `PASS: 135  FAIL: 0` 即安装完好 |
+
+项目本身就是你的一个文件夹：`research/ journal/ framework/ data/ manuscript/ review/ submit/`
+外加 `STATE.md`（人类可读进度，每个检查点标注凭据等级）。数据全程留在本机，工作台不上传任何内容。
 
 ## 流水线
 
