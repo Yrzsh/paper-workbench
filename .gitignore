@@ -81,3 +81,8 @@ _stage_*
 data/tool_ledger.jsonl
 data/skill_index.json
 data/_mcp_fig_spec.json
+
+# === 发布卫生：运行时研究数据/缓存不公开（本地保留） ===
+data/litkb/
+data/benchmark-scores.json
+data/_verified_new_refs.json
