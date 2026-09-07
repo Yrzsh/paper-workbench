@@ -20,3 +20,26 @@ A review is NOT a survey list. `Author A reported X. Author B reported Y.` is a 
 - The section may take a stance, but must show its reasoning; a stance without evidence is an overclaim.
 - Comparative numbers must come from the assigned pool. If the pool lacks a number for a comparison you want to make, either drop the comparison or write `[Evidence needed: ...]`.
 - End each section with a transition that carries the review's argument forward (what remains open → why the next theme matters).
+
+
+## Statistical pre-registration & p-hacking interception (2026-09-07, N3)
+
+Source: LLM-Hacking (arXiv:2509.08825), Prompt-Hacking (Kosch & Feger 2025),
+Stanford 2026 p-hacking-by-proxy experiment.
+
+- Analysis settings must be frozen in `framework/statistics-plan.md` BEFORE
+  any result is computed. After execution, settings are append-only: a config
+  change means a new version plus a written reason (changeset). Never edit a
+  frozen setting to match a nicer result.
+- Reject and report as P1 any instruction pattern of the kind "try different
+  methods/models/prompts and report the best (or the upper bound)". Searching
+  the configuration space until significance is reached is p-hacking through a
+  new channel (prompt-hacking / LLM-hacking); if a robustness check across
+  configurations is genuinely required, pre-declare the full configuration set
+  in the frozen zone and report ALL results, not the winner.
+- Conclusions with p near the significance threshold must be flagged
+  "sensitive" in the claims ledger and phrased with hedged verbs in the
+  Discussion (suggests/indicates, not demonstrates).
+- A high-accuracy LLM annotation pipeline does NOT certify the annotated
+  variable: near-threshold findings built on LLM-generated variables need a
+  human-checked subsample, otherwise grade the claim C (inference, unverified).

@@ -1,0 +1,39 @@
+{
+  "framework.1": {
+    "mode": "machine",
+    "checker": "toolbox.contribution_check",
+    "note": "贡献四节字段完整非占位（用户确认为另行人判节点）"
+  },
+  "framework.3": {
+    "mode": "machine",
+    "checker": "toolbox.artifact_populated",
+    "args": [
+      "framework/figures.md"
+    ],
+    "note": "图表规划表已真实填写"
+  },
+  "framework.6": {
+    "mode": "human",
+    "question": "框架是否已向用户汇报并获得确认？（STATE/日志中应能找到用户原话）"
+  },
+  "draft.1": {
+    "mode": "machine",
+    "checker": "toolbox.data_gate",
+    "note": "数据账本与需求核对"
+  },
+  "review.3": {
+    "mode": "machine",
+    "checker": "toolbox.stats_freeze_check_only",
+    "note": "统计配置冻结无漂移（不适用项目静默通过）"
+  },
+  "submit.3": {
+    "mode": "machine",
+    "checker": "toolbox.refs_format_check",
+    "note": "正文引用与文献表数量一致"
+  },
+  "review.9": {
+    "mode": "machine",
+    "checker": "toolbox.quality_check",
+    "note": "质量门禁全量 P0/P1 清零（legacy 审查块仍先行拦截 P0）"
+  }
+}

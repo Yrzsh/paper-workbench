@@ -365,7 +365,98 @@ def _strip_braces(s):
     return s
 
 
+def _doi_err_kind(err_str):
+    """fetch_doi 错误分类：not_found(404/未注册) vs network(429/超时/连接失败)。
+
+    N2（2026-09-07）：区分"疑似编造"与"暂时没查到"，前者判 Hallucinated，
+    后者判 Pending 落挂起队列——静默吞掉核验失败本身就是学术风险。
+    """
+    s = (err_str or "").lower()
+    if "404" in s or "not found" in s:
+        return "not_found"
+    return "network"
+
+
+def _openalex_by_doi(doi):
+    """OpenAlex 按 DOI 兜底查询（核验级联升档②）。返回 {title,year,authors,venue} 或 {"error":...}。"""
+    url = "https://api.openalex.org/works/doi:{}?mailto=research@example.com".format(urllib.parse.quote(doi))
+    try:
+        data = _safe_http_json(url, timeout=25, retries=2)
+    except Exception as e:
+        if getattr(e, "code", None) == 404:
+            return {"error": "404 not found"}
+        return {"error": str(e)}
+    venue = ((data.get("primary_location") or {}).get("source") or {}).get("display_name") if data.get("primary_location") else None
+    return {
+        "doi": doi,
+        "title": data.get("title") or data.get("display_name") or "",
+        "year": data.get("publication_year"),
+        "authors": [(a.get("author") or {}).get("display_name", "") for a in (data.get("authorships") or []) if a],
+        "venue": venue,
+    }
+
+
+def _bib_surname(token):
+    """从 bibtex 人名片段提取姓氏（'Zhang, San'→zhang；'San Zhang'→zhang 需先判逗号，此处取首作者姓氏）。"""
+    token = (token or "").replace("{", "").replace("}", "").strip()
+    if not token:
+        return ""
+    if "," in token:
+        return token.split(",")[0].strip().lower()
+    parts = [p for p in token.split() if p]
+    return parts[-1].lower() if parts else ""
+
+
+def _src_surname(full_name):
+    n = (full_name or "").strip()
+    if not n:
+        return ""
+    if "," in n:
+        return n.split(",")[0].strip().lower()
+    parts = [p for p in n.split() if p]
+    return parts[-1].lower() if parts else ""
+
+
+def _author_field(bib_author, src_authors):
+    """一作姓氏比对：ok/bad/skip（任一缺失→skip，不判坏）。
+
+    占位作者（Anonymous/Unknown/et al 等导出管线残留）不构成"不匹配"证据，
+    记 skip——它是要补全的元数据缺口，不是引用造假（2026-09-07 实测修正）。
+    作者分隔同时支持 " and " 与 ";" 两种写法。
+    """
+    first = re.split(r"\s+and\s+|;", str(bib_author or ""), flags=re.I)[0].strip()
+    if first.lower().strip(".() ") in ("anonymous", "unknown", "n a", "na", "n/a", "佚名", "et al", "others", "editors"):
+        return "skip"
+    src_names = [a for a in (src_authors or []) if a]
+
+    def _sig_tokens(s):
+        """人名中的显著 token（姓氏与全名名段）：去标点、连字符转空格、剔除单字母缩写。"""
+        s = re.sub(r"[^A-Za-z0-9\u4e00-\u9fff\- ]", " ", s or "")
+        return {t.lower() for part in s.replace("-", " ").split() if (t := part) and len(t) >= 2}
+
+    bib_tok = _sig_tokens(first)
+    if not bib_tok or not src_names:
+        return "skip"
+    for a in src_names:
+        if bib_tok & _sig_tokens(a):
+            return "ok"
+    return "bad"
+
+
+def _venue_field(bib_venue, src_venue):
+    if not bib_venue or not src_venue:
+        return "skip"
+    return "ok" if _fuzzy_equal(bib_venue, src_venue) else "bad"
+
+
 def verify_bibtex(text):
+    """参考文献核验（N2 升档，2026-09-07）。
+
+    Crossref → OpenAlex → arXiv 三源级联 + 逐字段比对(title/year/author/venue) +
+    五档裁决 verdict：Exact/Minor/Major/Hallucinated/Pending/NoDOI。
+    保留原 status 字段(verified/mismatch/not_found/no_doi)以兼容既有调用方。
+    依据：NeurIPS 2025 复合失效分类学(arXiv:2602.05930)、CiteCheck 校准裁决(arXiv:2605.27700)。
+    """
     entries = parse_bibtex(text)
     if entries and "error" in entries[0]:
         return entries
@@ -373,10 +464,12 @@ def verify_bibtex(text):
     for e in entries:
         doi = e.get("doi", "")
         if not doi:
-            out.append({**e, "status": "no_doi", "note": "缺少 DOI,无法自动核验"})
+            out.append({**e, "status": "no_doi", "verdict": "NoDOI", "note": "缺少 DOI,无法自动核验"})
             continue
         meta = fetch_doi(doi)
+        source_used = "crossref"
         if "error" in meta:
+            kind = _doi_err_kind(meta["error"])
             # arXiv 预印本 DOI(10.48550/arxiv.xxxx)不在 Crossref 注册,
             # 404 是预期行为 → 走 arXiv API 二次核验,避免误标 not_found
             if doi.lower().startswith("10.48550/arxiv."):
@@ -385,25 +478,186 @@ def verify_bibtex(text):
                 if got:
                     title_ok = _fuzzy_equal(e.get("title", ""), got[0])
                     year_ok = (str(e.get("year", "")).strip() == str(got[1])) if (e.get("year") and got[1]) else True
+                    fields = {"title": "ok" if title_ok else "bad", "year": "ok" if year_ok else "bad",
+                              "author": "skip", "venue": "skip"}
+                    status = "verified" if title_ok and year_ok else "mismatch"
                     out.append({
-                        **e, "status": "verified" if title_ok and year_ok else "mismatch",
+                        **e, "status": status, "verdict": "Major" if "bad" in fields.values() else "Minor",
+                        "fields": fields, "source": "arxiv",
                         "note": f"arXiv DOI(Crossref 不注册)→ arXiv API 核验: 标题{'匹配' if title_ok else '不匹配'};年份{'匹配' if year_ok else '不匹配'}",
                         "crossref_title": got[0], "crossref_year": got[1],
                     })
                     continue
-            out.append({**e, "status": "not_found", "note": f"DOI 未解析: {meta['error']}"})
-            continue
+            if kind == "network":
+                out.append({**e, "status": "not_found", "verdict": "Pending",
+                            "note": f"网络故障未核验(挂起队列,submit 前须重跑): {meta['error']}"})
+                continue
+            # Crossref 404 → 级联升档 OpenAlex（部分注册型 DOI 只在 OpenAlex 有镜像）
+            oa = _openalex_by_doi(doi)
+            if "error" not in oa and (oa.get("title") or oa.get("year")):
+                meta, source_used = oa, "openalex"
+            else:
+                out.append({**e, "status": "not_found", "verdict": "Hallucinated",
+                            "note": f"DOI 在 Crossref/OpenAlex 均不存在(疑似编造或标识符劫持): {meta['error']}"})
+                continue
         title_ok = _fuzzy_equal(e.get("title", ""), meta.get("title", ""))
-        # CrossRef 未返回年份（含瞬时故障）时不按不匹配处理
-        year_ok = (not e.get("year")) or (not meta.get("year")) or (str(e["year"]).strip() == str(meta["year"]).strip())
-        out.append({
-            **e,
-            "status": "verified" if title_ok and year_ok else "mismatch",
-            "note": f"标题{'匹配' if title_ok else '不匹配'};年份{'匹配' if year_ok else '不匹配'}",
-            "crossref_title": meta.get("title"),
-            "crossref_year": meta.get("year"),
-        })
+        # 上游未返回年份（含瞬时故障）时不判坏，记 skip
+        if not e.get("year") or not meta.get("year"):
+            year_field = "skip"
+        else:
+            year_field = "ok" if str(e["year"]).strip() == str(meta["year"]).strip() else "bad"
+        fields = {"title": "ok" if title_ok else "bad",
+                  "year": year_field,
+                  "author": _author_field(e.get("author", ""), meta.get("authors")),
+                  "venue": _venue_field(e.get("journal", ""), meta.get("venue"))}
+        status = "verified" if title_ok and fields["year"] != "bad" else "mismatch"
+        if "bad" in fields.values():
+            verdict = "Major"
+        elif sum(1 for v in fields.values() if v == "ok") >= 3:
+            verdict = "Exact"
+        else:
+            verdict = "Minor"
+        zh = {"ok": "匹配", "bad": "不匹配", "skip": "缺可比"}
+        note = "标题{};年份{};作者{};期刊{} | 源:{}".format(
+            zh[fields["title"]], zh[fields["year"]], zh[fields["author"]], zh[fields["venue"]], source_used)
+        rec = {**e, "status": status, "verdict": verdict, "fields": fields, "source": source_used, "note": note}
+        for k, sk in (("crossref_title", "title"), ("crossref_year", "year")):
+            if k not in rec:
+                rec[k] = meta.get(sk)
+        out.append(rec)
+    pcount = sum(1 for r in out if r.get("verdict") == "Pending")
+    if pcount:
+        for r in out:
+            if r.get("verdict") == "Pending":
+                r["note"] = (r.get("note") or "") + "；存在挂起队列 {} 条（submit 前须重跑清零）".format(pcount)
     return out
+
+
+def verify_summary(entries):
+    """核验结果五档统计（供 citations.md 与评分表"来源真实性"维使用）。"""
+    s = {"total": len(entries), "exact": 0, "minor": 0, "major": 0,
+         "hallucinated": 0, "pending": 0, "no_doi": 0, "other": 0}
+    key = {"Exact": "exact", "Minor": "minor", "Major": "major",
+           "Hallucinated": "hallucinated", "Pending": "pending", "NoDOI": "no_doi"}
+    for r in entries:
+        s[key.get(r.get("verdict") or "", "other")] += 1
+    return s
+
+
+# ─────────────── M1/M2 机验 checker 与统计冻结（2026-09-07） ───────────────
+
+def artifact_populated(project_dir, *rels):
+    """通用机验（M1）：产物存在、内容≥300字、头部无 ⬜ 模板残段。"""
+    project = Path(project_dir)
+    issues = []
+    for rel in rels:
+        f = project / rel
+        if not f.exists():
+            issues.append({"severity": "P1", "type": "artifact_missing", "msg": f"缺产物 {rel}"})
+            continue
+        t = f.read_text(encoding="utf-8", errors="replace").strip()
+        if len(t) < 300:
+            issues.append({"severity": "P1", "type": "artifact_thin",
+                           "msg": f"{rel} 内容仅 {len(t)} 字，疑似模板未填写"})
+        elif "⬜" in t[:200]:
+            issues.append({"severity": "P1", "type": "artifact_stub",
+                           "msg": f"{rel} 头部含 ⬜ 模板残段，尚未填写完成"})
+    return issues
+
+
+def refs_format_check(project_dir):
+    """机验（M1, submit.3）：正文引用与参考文献表数量一致性核对。"""
+    project = Path(project_dir)
+    main_md = project / "manuscript" / "main.md"
+    ref_file = project / "framework" / "references.md"
+    if not main_md.exists() or not ref_file.exists():
+        return [{"severity": "P1", "type": "refs_files_missing",
+                 "msg": "缺 manuscript/main.md 或 framework/references.md，无法核对引用格式"}]
+    text = main_md.read_text(encoding="utf-8", errors="replace")
+    ref_text = ref_file.read_text(encoding="utf-8", errors="replace")
+    m = re.search(r"```bibtex\s*(.*?)```", ref_text, re.S)
+    parsed = parse_bibtex(m.group(1) if m else ref_text)
+    ref_entries = [] if (parsed and "error" in parsed[0]) else parsed
+    return list(citation_count_consistency_check(text, ref_entries))
+
+
+_STATS_ZONE = "## 配置冻结区"
+
+
+def _stats_zone_text(text):
+    i = text.find(_STATS_ZONE)
+    if i < 0:
+        return None
+    j = text.find("\n## ", i + len(_STATS_ZONE))
+    return text[i:j if j >= 0 else len(text)]
+
+
+def stats_freeze(project_dir, action="check"):
+    """M2 统计配置冻结硬门禁（arXiv:2509.08825：配置自由度=数据生成阶段的 p-hacking）。
+
+    freeze：登记「配置冻结区」文本哈希到 framework/statistics-plan.freeze.json（版本递增，旧版入 history）。
+    check：无登记→P2 提醒；冻结区与登记哈希不一致→P1（冻结后回改未登记版本）。
+    """
+    import hashlib
+    from datetime import datetime as _dt
+    project = Path(project_dir)
+    plan = project / "framework" / "statistics-plan.md"
+    if not plan.exists():
+        return []
+    text = plan.read_text(encoding="utf-8", errors="replace")
+    if "不适用" in "\n".join(text.splitlines()[:8]):
+        return []
+    zone = _stats_zone_text(text)
+    if zone is None:
+        return [{"severity": "P1", "type": "stats_zone_missing",
+                 "msg": "statistics-plan.md 缺「配置冻结区」小节，无法冻结/校验"}]
+    sha = hashlib.sha256(zone.encode("utf-8")).hexdigest()
+    rec = project / "framework" / "statistics-plan.freeze.json"
+    if action == "freeze":
+        old = {}
+        if rec.exists():
+            try:
+                old = json.loads(rec.read_text(encoding="utf-8"))
+            except Exception:
+                old = {}
+        hist = list(old.get("history") or [])
+        if old.get("sha"):
+            hist.append({"version": old.get("version", 1), "sha": old["sha"], "ts": old.get("ts")})
+        payload = {"version": int(old.get("version", 0) or 0) + 1, "sha": sha,
+                   "ts": _dt.now().astimezone().isoformat(timespec="seconds"), "history": hist}
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return [{"severity": "OK", "type": "stats_frozen",
+                 "msg": "配置冻结区已登记 v{}（sha {}）".format(payload["version"], sha[:12])}]
+    if not rec.exists():
+        return [{"severity": "P2", "type": "stats_not_frozen",
+                 "msg": "statistics-plan 尚未登记冻结：方法定型后运行 stats-freeze（确认不适用则在计划顶部写「不适用」）"}]
+    try:
+        d = json.loads(rec.read_text(encoding="utf-8"))
+    except Exception:
+        return [{"severity": "P1", "type": "stats_freeze_corrupt",
+                 "msg": "statistics-plan.freeze.json 解析失败，需重新 freeze"}]
+    if d.get("sha") != sha:
+        return [{"severity": "P1", "type": "stats_freeze_drift",
+                 "msg": "配置冻结区与登记哈希不一致（冻结后被回改）：恢复原内容，或 stats-freeze 升版并在计划中写明变更理由"}]
+    return []
+
+
+def stats_freeze_check_only(project_dir):
+    """checkers.json 机验入口（review.3 统计审计）。"""
+    return stats_freeze(project_dir, "check")
+
+
+def cmd_stats_freeze(args):
+    for x in stats_freeze(args.project, "freeze"):
+        print("[{}] {} {}".format(x.get("severity"), x.get("type"), x.get("msg")))
+
+
+def cmd_stats_check(args):
+    res = stats_freeze(args.project, "check")
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    if any(x.get("severity") in ("P0", "P1") for x in res):
+        raise SystemExit(1)
 
 
 def _fuzzy_equal(a, b):
@@ -2599,6 +2853,14 @@ def main():
     p.add_argument("file")
     p.set_defaults(fn=cmd_verify_bib)
 
+    p = sub.add_parser("stats-freeze", help="登记 statistics-plan 配置冻结区哈希（M2）")
+    p.add_argument("project", help="论文项目目录")
+    p.set_defaults(fn=cmd_stats_freeze)
+
+    p = sub.add_parser("stats-check", help="校验统计配置冻结漂移（M2）")
+    p.add_argument("project", help="论文项目目录")
+    p.set_defaults(fn=cmd_stats_check)
+
     p = sub.add_parser("used-refs", help="从正文 [n] 引用反推参考文献使用清单(收窄候选池)")
     p.add_argument("project", help="项目目录(含 manuscript/main.md 与 framework/references.md)")
     p.add_argument("--write", action="store_true", help="写入 manuscript/refs_used.md")
@@ -2887,6 +3149,13 @@ def quality_score(issues):
 
 def cmd_quality_check(args):
     issues = quality_check(args.project, record=True)
+    # 2026-09-07: CLI 通道落账（与 MCP 通道对齐, 消除 process_audit 盲区）
+    try:
+        import ledger
+        ledger.log("quality_check", f"p0={sum(1 for i in issues if i['severity']=='P0')} "
+                                     f"p1={sum(1 for i in issues if i['severity']=='P1')}", project=args.project)
+    except Exception:
+        pass
     print(json.dumps({"issues": issues, "score": quality_score(issues)}, ensure_ascii=False, indent=2))
 
 

@@ -14,7 +14,7 @@ research → journal → framework → draft → review → submit
   python wb.py stage <name>           # 推进阶段(校验前置产物)
   python wb.py new <stage>            # 生成本阶段缺失的模板文件
   python wb.py check <stage> <n>      # 勾选检查点 n(1 基)
-  python wb.py uncheck <stage> <n>    # 取消勾选
+  python wb.py check <stage> <n> --uncheck   # 取消勾选
   python wb.py review-book            # 生成 review/tasks.md 审查任务工作簿
   python wb.py summary                # 汇总所有阶段与产物
   python wb.py doctor                 # 项目健康诊断
@@ -23,6 +23,7 @@ research → journal → framework → draft → review → submit
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -102,7 +103,7 @@ def default_state(topic, journal, lang, ptype, created):
         "updated": created,
         "stage": "research",
         "stages": {
-            s: {"done": False, "checked": []} for s in STAGES
+            s: {"done": False, "checked": [], "evidence": []} for s in STAGES
         },
         "logs": [{"t": created, "what": "init"}],
     }
@@ -148,16 +149,26 @@ def write_state_md(proj, st):
     for s in STAGES:
         done = st["stages"][s]["done"]
         mark = "✅" if done else ("🔄" if s == st["stage"] else "⬜")
-        lines.append(f"- {mark} {STAGE_LABEL[s]} ({s}) — 已勾选检查点 {len(st['stages'][s]['checked'])} 项")
+        n_ev = sum(1 for e in st["stages"][s].get("evidence", []) if isinstance(e, dict))
+        lines.append(f"- {mark} {STAGE_LABEL[s]} ({s}) — 已勾选检查点 {len(st['stages'][s]['checked'])} 项（证据凭据 {n_ev} 项）")
     lines.append("")
     lines.append("## 检查点详情")
     for s in STAGES:
         ck = read_checklist(s)
         checked = set(st["stages"][s]["checked"])
+        ev = {e.get("n"): e for e in st["stages"][s].get("evidence", []) if isinstance(e, dict)}
         lines.append(f"### {STAGE_LABEL[s]}")
         for i, item in enumerate(ck, 1):
             box = "[x]" if i in checked else "[ ]"
-            lines.append(f"- {box} ({i}) {item}")
+            tail = ""
+            if i in checked:
+                e = ev.get(i)
+                if not e:
+                    tail = "（存量无凭据）"
+                else:
+                    tag = {"machine": "机验", "human": "人判"}.get(e.get("mode") or "snapshot", "凭据")
+                    tail = "（{}@{}）".format(tag, e.get("ts", "?"))
+            lines.append(f"- {box} ({i}) {item}{tail}")
     lines.append("")
     (proj / STATE_MD).write_text("\n".join(lines), encoding="utf-8")
 
@@ -171,6 +182,20 @@ def read_checklist(stage):
     return [m.group(1).strip() for m in re.finditer(r"^\s*-\s*\[\ \]\s+(.*)$", text, re.M)]
 
 
+def load_checkers():
+    """M1（2026-09-07）：检查点机验绑定表 checklists/checkers.json；缺文件=全快照。"""
+    p = CHECKLISTS / "checkers.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def checker_for(stage, n):
+    return load_checkers().get("{}.{}".format(stage, n))
+
+
 def missing_artifacts(proj, st, stage=None):
     """返回仍缺失的产物(相对项目根)。stage 缺省取当前阶段。"""
     stage = stage or st["stage"]
@@ -179,6 +204,44 @@ def missing_artifacts(proj, st, stage=None):
         if not (proj / rel).exists():
             miss.append(rel)
     return miss
+
+
+def _artifact_hashes(proj, stage):
+    """阶段产物内容 sha256 快照(前12位)，作为检查点证据凭据(N1, 2026-09-07)。"""
+    hashes = {}
+    for rel in STAGE_ARTIFACTS.get(stage, []):
+        f = proj / rel
+        try:
+            hashes[rel] = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+        except FileNotFoundError:
+            hashes[rel] = "missing"
+        except Exception:
+            hashes[rel] = "error"
+    return hashes
+
+
+def _evidence_ns(st, stage):
+    """带证据凭据的检查点编号集合(旧项目无 evidence 字段 → 空集，由 doctor 提示)。"""
+    return {e.get("n") for e in (st["stages"].get(stage) or {}).get("evidence", []) if isinstance(e, dict)}
+
+
+def _artifact_hashes(proj, stage):
+    """阶段产物内容 sha256 快照(前12位)，作为检查点证据凭据(N1, 2026-09-07)。"""
+    hashes = {}
+    for rel in STAGE_ARTIFACTS.get(stage, []):
+        f = proj / rel
+        try:
+            hashes[rel] = hashlib.sha256(f.read_bytes()).hexdigest()[:12]
+        except FileNotFoundError:
+            hashes[rel] = "missing"
+        except Exception:
+            hashes[rel] = "error"
+    return hashes
+
+
+def _evidence_ns(st, stage):
+    """带证据凭据的检查点编号集合(旧项目无 evidence 字段 → 空集，由 doctor 提示)。"""
+    return {e.get("n") for e in (st["stages"].get(stage) or {}).get("evidence", []) if isinstance(e, dict)}
 
 
 def list_projects_in_papers():
@@ -322,9 +385,13 @@ def cmd_stage(args):
     if not getattr(args, "force", False):
         ck = read_checklist(cur)
         checked = set(st["stages"][cur]["checked"])
-        valid = {i for i in checked if 1 <= i <= len(ck)}
+        ev_ns = _evidence_ns(st, cur)
+        valid = {i for i in checked if 1 <= i <= len(ck) and i in ev_ns}
         if ck and len(valid) < len(ck):
-            print(f"✗ 当前阶段({cur})检查点未全部完成 ({len(checked)}/{len(ck)})")
+            print(f"✗ 当前阶段({cur})检查点未全部完成 ({len(valid)}/{len(ck)}，须勾选且有证据凭据)")
+            no_ev = sorted(i for i in checked if 1 <= i <= len(ck) and i not in ev_ns)
+            if no_ev:
+                print(f"  其中 {no_ev} 为存量勾选无证据凭据：请用 check 重新勾选生成凭据")
             print("  完成检查点: python {0} check {1} <n>;如确需强制推进: python {0} stage {2} --force --reason \"具体原因\"".format(sys.argv[0], cur, name))
             sys.exit(1)
     # 贡献门禁（PaperSpine 铁律）: 进入 draft（写正文）前必须有已确认贡献，且字段非空
@@ -348,7 +415,9 @@ def cmd_stage(args):
                 print("  请先填写 framework/results-validation.md，使每个贡献有对应 Results 小节")
                 sys.exit(1)
         except Exception as e:
-            print(f"⚠ 贡献门禁检查失败（继续推进）: {e}")
+            # E9（2026-09-07）：检查器异常 = 无证据，不得静默放行（EviBound 双门禁原则 arXiv:2511.05524）
+            print(f"✗ 贡献门禁检查器执行失败，中止推进（不放行）: {e}")
+            sys.exit(1)
 
     # 数据门禁（E2/阶段二 H3）: 进入 review 前必须建立 data/SOURCES.md 数据账本（--force 可显式跳过并留痕）
     if name == "review" and not getattr(args, "force", False):
@@ -363,7 +432,24 @@ def cmd_stage(args):
                 print("  请先建立 data/SOURCES.md 并与 data-requirements.md 核对；如确需跳过，用 --force（会留痕）")
                 sys.exit(1)
         except Exception as e:
-            print(f"⚠ 数据门禁检查失败（继续推进）: {e}")
+            # E9（2026-09-07）：检查器异常 = 无证据，不得静默放行（EviBound 双门禁原则 arXiv:2511.05524）
+            print(f"✗ 数据门禁检查器执行失败，中止推进（不放行）: {e}")
+            sys.exit(1)
+
+    # 统计配置冻结门禁（M2）：冻结区被回改而未登记版本 → 拦截（--force 留痕）
+    if name == "review" and not getattr(args, "force", False):
+        try:
+            import toolbox
+            sf = [x for x in toolbox.stats_freeze(proj, "check") if x.get("severity") in ("P0", "P1")]
+            if sf:
+                print(f"✗ 统计配置冻结门禁未通过（{len(sf)} 项）:")
+                for x in sf[:5]:
+                    print(f"  [{x.get('severity')}] {x.get('msg')}")
+                print("  恢复冻结区原内容，或 stats-freeze 登记新版本并在计划中写明理由；如确需跳过，用 --force（会留痕）")
+                sys.exit(1)
+        except Exception as e:
+            print(f"✗ 统计冻结检查器执行失败，中止推进（不放行）: {e}")
+            sys.exit(1)
 
     # 文本质量门禁（B1/B3）: 进入 review 前拦截机械缺陷与论述-引文不匹配（--force 可显式跳过并留痕）
     if name == "review" and not getattr(args, "force", False):
@@ -396,7 +482,9 @@ def cmd_stage(args):
                     print("  修复后重试；如确认风险，可用 --force 并必须给出 --reason")
                     sys.exit(1)
         except Exception as e:
-            print(f"⚠ 文本质量门禁检查失败（继续推进）: {e}")
+            # E9（2026-09-07）：检查器异常 = 无证据，不得静默放行（EviBound 双门禁原则 arXiv:2511.05524）
+            print(f"✗ 文本质量门禁检查器执行失败，中止推进（不放行）: {e}")
+            sys.exit(1)
 
     # 内容审查三步强制（2026-09-06 宪法升级）：claims / mock-reviews / prose 是初稿
     # 硬度的来源, 不允许"未执行也宣可投"。产物必须存在且非模板残段。
@@ -422,6 +510,21 @@ def cmd_stage(args):
             print("  执行方式: 按 review-book 工作簿由 agent 逐步执行并写入对应 review/*.md，完成后重跑 stage submit")
             sys.exit(1)
 
+    # 支撑工单门禁（M3）：摘/结区引用论断必须逐条有裁决（人/异源判断，机器把关完整性）
+    if name == "submit" and not getattr(args, "force", False):
+        try:
+            import support_check
+            si = [x for x in support_check.verify(proj) if x.get("severity") in ("P0", "P1")]
+            if si:
+                print(f"✗ 引用-论断支撑工单未通过（{len(si)} 项 P0/P1），不能进入 submit:")
+                for x in si[:8]:
+                    print(f"  [{x.get('severity')}] {x.get('msg')}")
+                print("  生成工单: python support_check.py build --dir <proj>；作者或异源模型逐条裁决后 verify")
+                sys.exit(1)
+        except Exception as e:
+            print(f"✗ 支撑工单检查器执行失败，中止推进（不放行）: {e}")
+            sys.exit(1)
+
     # 质量门禁: 进入 submit 前拦截 P0/P1（--force 可显式跳过）
     if name == "submit" and not getattr(args, "force", False):
         try:
@@ -435,7 +538,9 @@ def cmd_stage(args):
                 print("  修复后重试；如确认风险，可显式使用 --force")
                 sys.exit(1)
         except Exception as e:
-            print(f"⚠ 质量门禁检查失败（继续推进）: {e}")
+            # E9（2026-09-07）：检查器异常 = 无证据，不得静默放行（EviBound 双门禁原则 arXiv:2511.05524）
+            print(f"✗ 质量门禁检查器执行失败，中止推进（不放行）: {e}")
+            sys.exit(1)
 
     if name != cur:
         st["stage"] = name
@@ -502,6 +607,7 @@ def cmd_check(args):
     if stale:
         print(f"⚠ 清理历史无效检查点编号(超出 1..{len(ck)}): {stale}")
         checked -= set(stale)
+    gen_result = None
     if args.uncheck:
         checked.discard(n)
         verb = "uncheck"
@@ -532,7 +638,44 @@ def cmd_check(args):
             except SystemExit:
                 raise
             except Exception as e:
-                print(f"⚠ 质量检查执行失败（允许勾选）: {e}")
+                # E9（2026-09-07）：检查器异常 = 无证据，不放行
+                print(f"✗ 质量检查器执行失败，拒绝勾选（不放行）: {e}")
+                sys.exit(1)
+        # M1（2026-09-07）：verification-bound 凭据 —— checkers.json 绑定的检查点
+        # 必须先跑 checker 且无 P0/P1 才出 pass 凭据；越权 --force 凭据记 checker_exit=fail。
+        binding = checker_for(args.stage, n)
+        if binding and binding.get("mode") == "machine":
+            fn_spec = str(binding.get("checker") or "")
+            fn_name = fn_spec.split(".")[-1]
+            try:
+                import toolbox
+                fn = getattr(toolbox, fn_name)
+            except Exception as e:
+                print(f"✗ 机验检查器不可用（{fn_spec}），拒绝勾选（不放行）: {e}")
+                sys.exit(1)
+            try:
+                issues = list(fn(proj, *(binding.get("args") or [])) or [])
+            except Exception as e:
+                print(f"✗ 机验检查器 {fn_spec} 执行失败，拒绝勾选（不放行）: {e}")
+                sys.exit(1)
+            bad = [x for x in issues if x.get("severity") in ("P0", "P1")]
+            for x in [i for i in issues if i.get("severity") == "P2"][:3]:
+                print("  ⚠ [P2] {}".format(x.get("msg")))
+            rsha = hashlib.sha256(json.dumps(
+                [{"severity": x.get("severity"), "type": x.get("type"), "msg": x.get("msg")} for x in issues],
+                ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+            if bad and not getattr(args, "force", False):
+                print(f"✗ 机验未通过（{fn_spec}: {len(bad)} 项 P0/P1），拒绝勾选 {args.stage}[{n}]:")
+                for x in bad[:6]:
+                    print(f"  [{x.get('severity')}] {x.get('msg')}")
+                print('  修复后重试；确需越权: check {} {} --force --reason "..."（凭据记 checker_exit=fail）'.format(args.stage, n))
+                sys.exit(1)
+            gen_result = {"mode": "machine", "checker": fn_name,
+                          "checker_exit": "pass" if not bad else "fail", "result_sha": rsha}
+        elif binding and binding.get("mode") == "human":
+            gen_result = {"mode": "human", "question": binding.get("question") or ""}
+        else:
+            gen_result = {"mode": "snapshot"}
         checked.add(n)
         verb = "check"
     before = set(st["stages"][args.stage]["checked"])
@@ -540,12 +683,23 @@ def cmd_check(args):
         print(f"(无变化) {STAGE_LABEL[args.stage]} 检查点 [{n}] 已处于目标状态，跳过日志与保存")
         return
     force_tag = ""
+    reason = ""
     if getattr(args, "force", False):
         reason = (getattr(args, "reason", None) or "").strip()
         if not reason or reason == "未填原因":
             print("✗ 使用 --force 必须同时给出具体 --reason（说明为何跳过质量检查）")
             sys.exit(1)
         force_tag = f" [force:{reason}]"
+    # N1（2026-09-07）：勾选附带证据凭据（产物哈希快照）；取消勾选同步移除
+    ev_list = [e for e in st["stages"][args.stage].get("evidence", []) if e.get("n") != n]
+    if not args.uncheck:
+        rec = {"n": n,
+               "ts": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+               "artifact_hashes": _artifact_hashes(proj, args.stage),
+               "force": bool(force_tag), "force_reason": reason or None}
+        rec.update(gen_result or {"mode": "snapshot"})
+        ev_list.append(rec)
+    st["stages"][args.stage]["evidence"] = sorted(ev_list, key=lambda x: x.get("n", 0))
     st["stages"][args.stage]["checked"] = sorted(checked)
     st["logs"].append({"t": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "what": f"{verb} {args.stage} {n}{force_tag}"})
     save_state(proj, st)
@@ -756,9 +910,9 @@ def cmd_review_auto(args):
     issues = []  # (severity, source, location, msg)
 
     # 1) 引用核验
-    print("== [1/7] 引用核验 (toolbox.verify_bibtex, Crossref) ==")
+    print("== [1/7] 引用核验 (toolbox.verify_bibtex, Crossref→OpenAlex→arXiv 级联) ==")
     ref_file = proj / "framework" / "references.md"
-    lines = ["# 引用核验报告", "", f"> 生成: {now} | 工具: toolbox.verify_bibtex (Crossref)", ""]
+    lines = ["# 引用核验报告", "", f"> 生成: {now} | 工具: toolbox.verify_bibtex (Crossref→OpenAlex→arXiv 级联，裁决 Exact/Minor/Major/Hallucinated/Pending)", ""]
     if not ref_file.exists():
         lines.append("> ⚠ 缺少 framework/references.md，无法核验")
         issues.append(("P1", "引用核验", "", "缺少 framework/references.md"))
@@ -767,18 +921,32 @@ def cmd_review_auto(args):
         m = re.search(r"```bibtex\s*(.*?)```", ref_text, re.S)
         bib = m.group(1) if m else ref_text
         results = toolbox.verify_bibtex(bib)
-        errs = [r for r in results if r.get("status") in ("not_found", "mismatch")]
-        lines.append(f"共 {len(results)} 条，异常 {len(errs)} 条（not_found/mismatch）：")
+        summ = toolbox.verify_summary(results)
+        errs = [r for r in results if (r.get("verdict") or "") in ("Major", "Hallucinated")]
+        pend = [r for r in results if (r.get("verdict") or "") == "Pending"]
+        if pend:
+            with open(review_dir / "citations-pending.jsonl", "a", encoding="utf-8") as pf:
+                for r in pend:
+                    pf.write(json.dumps({"ts": now, "id": r.get("id"), "doi": r.get("doi"),
+                                         "note": r.get("note")}, ensure_ascii=False) + "\n")
+            print(f"  ⚠ {len(pend)} 条网络挂起 → review/citations-pending.jsonl（submit 前须重跑清零或人工挂起）")
+        lines.append("共 {} 条：Exact {} / Minor {} / Major {} / Hallucinated {} / Pending {} / NoDOI {} / 其他 {}".format(
+            summ["total"], summ["exact"], summ["minor"], summ["major"],
+            summ["hallucinated"], summ["pending"], summ["no_doi"], summ["other"]))
+        lines.append(f"异常 {len(errs)} 条（Major/Hallucinated），网络挂起 {len(pend)} 条：")
         lines.append("")
-        lines.append("| 状态 | 条目 | 说明 |")
-        lines.append("|------|------|------|")
+        lines.append("| 裁决 | 状态 | 条目 | 说明 |")
+        lines.append("|------|------|------|------|")
         for r in results:
-            lines.append("| {} | {} | {} |".format(r.get("status"), (r.get("id") or "")[:40], (r.get("note") or "")[:80]))
+            lines.append("| {} | {} | {} | {} |".format(r.get("verdict") or "-", r.get("status"),
+                                                        (r.get("id") or "")[:40], (r.get("note") or "")[:80]))
         for r in errs:
             issues.append(("P1", "引用核验", (r.get("id") or ""), (r.get("note") or "")))
-        if not errs:
+        for r in pend:
+            issues.append(("P2", "引用核验", (r.get("id") or ""), "网络挂起待重跑: " + (r.get("note") or "")))
+        if not errs and not pend:
             lines.append("")
-            lines.append("- ✅ 全部可核验文献通过 Crossref 校验（无 DOI 的条目为 no_doi，需人工补充）")
+            lines.append("- ✅ 全部可核验文献通过级联校验（无 DOI 的条目为 no_doi，需人工补充）")
     (review_dir / "citations.md").write_text("\n".join(lines), encoding="utf-8")
     print(f"  → review/citations.md")
 
@@ -1141,6 +1309,13 @@ def cmd_summary(args):
         note = f"，⚠无效编号 {invalid}" if invalid else ""
         print(f"  [{s}] {'✅' if st['stages'][s]['done'] else ('🔄' if s==st['stage'] else '⬜')} "
               f"检查点 {len(valid)}/{len(ck)}{note} | 产物缺失: {', '.join(miss) if miss else '无'}")
+    counts = {"machine": 0, "human": 0, "snapshot": 0}
+    for s in stages_for(st):
+        for e in st["stages"][s].get("evidence") or []:
+            if isinstance(e, dict):
+                m = e.get("mode") or "snapshot"
+                counts[m] = counts.get(m, 0) + 1
+    print(f"\n凭据构成: 机验 {counts['machine']} / 人判 {counts['human']} / 快照 {counts['snapshot']}")
     logs = st.get("logs", [])
     if logs:
         print("\n最近动作:")
@@ -1161,6 +1336,23 @@ def cmd_doctor(args):
         if inval:
             print(f"  ⚠ [{s}] 含无效检查点编号(越界): {inval}——已从完成度统计中剔除，请用 check 或手工修正 state.json")
             issues += 1
+        ev_ns = _evidence_ns(st, s)
+        no_ev = sorted(i for i in valid if i not in ev_ns)
+        if no_ev:
+            print(f"  ⚠ [{s}] 检查点 {no_ev} 无证据凭据（存量记录）：推进阶段需 check 重勾生成凭据，或 --force 留痕")
+            issues += 1
+        stale_ev = []
+        for e in (st["stages"][s].get("evidence") or []):
+            if not isinstance(e, dict):
+                continue
+            b = checker_for(s, e.get("n"))
+            if b and b.get("mode") == "machine":
+                want = str(b.get("checker") or "").split(".")[-1]
+                if e.get("mode") != "machine" or e.get("checker") != want or e.get("checker_exit") != "pass":
+                    stale_ev.append(e.get("n"))
+        if stale_ev:
+            print(f"  ⚠ [{s}] 机验凭据陈旧或未过 {sorted(stale_ev)}：checker 表已更新/检查未通过，请用 check 重勾")
+            issues += 1
         miss = missing_artifacts(proj, st, s)
         if st["stages"][s]["done"]:
             if miss:
@@ -1173,6 +1365,13 @@ def cmd_doctor(args):
             if miss:
                 print(f"  ⚠ [{s}] 当前阶段缺产物: {', '.join(miss)}")
                 issues += 1
+    counts = {"machine": 0, "human": 0, "snapshot": 0}
+    for s in stages_for(st):
+        for e in st["stages"][s].get("evidence") or []:
+            if isinstance(e, dict):
+                m = e.get("mode") or "snapshot"
+                counts[m] = counts.get(m, 0) + 1
+    print(f"  凭据构成: 机验 {counts['machine']} / 人判 {counts['human']} / 快照 {counts['snapshot']}")
     if issues == 0:
         print("  ✔ 未发现问题")
     else:
@@ -1266,6 +1465,13 @@ def cmd_generate(args):
     proj = ensure_project(args)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import staged_gen as sg
+    # 2026-09-07: CLI 通道落账（此前仅 MCP 通道进 tool_ledger, CLI 直调是 process_audit 盲区）
+    global _ledger_log
+    try:
+        import ledger as _ledger_mod
+        _ledger_log = _ledger_mod.log
+    except Exception:
+        _ledger_log = lambda *a, **k: None
     st = load_state(proj)
     act = args.action
     if act == "init":
@@ -1311,13 +1517,16 @@ def cmd_generate(args):
             return
     elif act == "assemble":
         r = sg.gen_assemble(proj)
+        _ledger_log("generate assemble", proj)
     elif act == "tables":
         if args.extract:
             r = sg.tables_extract(proj, md_path=args.src)
         else:
             r = sg.gen_tables(proj, tid=getattr(args, "tid", None), gen=args.gen)
+        _ledger_log("generate tables", proj)
     elif act == "abstract":
         r = sg.gen_abstract(proj, dry_run=args.dry_run, retry=args.retry, max_words=args.max_words)
+        _ledger_log("generate abstract", proj)
         if r.get("prompt"):
             print(r["prompt"])
             return
@@ -1329,6 +1538,7 @@ def cmd_generate(args):
             print(r["text"])
     elif act == "parallel":
         import parallel_gen
+        _ledger_log("generate parallel", proj)
         r = parallel_gen.gen_parallel(proj, concurrency=args.concurrency,
                                       timeout=args.timeout)
         for sid, o in (r.get("sections") or {}).items():

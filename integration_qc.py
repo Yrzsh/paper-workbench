@@ -166,7 +166,16 @@ def _scan_citation_groups(body, fence_spans):
                 # 但用「后随句读/位于句末或文末」启发式压低误伤（年份/编号列表等噪声）;
                 # 配合 _rewrite_refs_section 的正文残留安全阀, 即使误收也不会误删文献条目。
                 nxt = body[m.end():m.end() + 1]
-                if nxt and nxt not in ".!?。，、；;:：！？" and nxt != "\n":
+                ok_end = (not nxt) or nxt in ".!?。，、；;:：！？" or nxt == "\n"
+                if not ok_end:
+                    # 2026-09-07 修复: 句中引用组曾被静默漏扫（如 "(61) and" / "(63),"）,
+                    # 导致重编号错位 + 文献表重复编号（本项目实测 P0 级事故）。
+                    # 放宽口径: 后随空白+小写字母（句中引用）或半角逗号（枚举引用）也收录;
+                    # >200 的单数字仍按年份/大编号噪声跳过, 防止 "(2012)" 被误改写。
+                    tail = body[m.end():m.end() + 2]
+                    if toks[0].isdigit() and int(toks[0]) <= 200 and (re.match(r"[ \t][a-z]", tail) or nxt == ","):
+                        ok_end = True
+                if not ok_end:
                     continue
             if style == "square":
                 prev = body[m.start() - 1] if m.start() > 0 else ""
@@ -636,6 +645,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     res = run_qc(args.proj, apply_refs=args.apply_refs)
+    # 2026-09-07: CLI 通道落账（此前仅 MCP 通道进 tool_ledger）
+    try:
+        import ledger
+        ledger.log("integration_qc", f"apply_refs={args.apply_refs}", project=args.proj)
+    except Exception:
+        pass
     if not res.get("ok"):
         print(f"[integration_qc] 失败: {res.get('error')}", file=sys.stderr)
         return 1

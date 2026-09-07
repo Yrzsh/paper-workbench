@@ -419,6 +419,12 @@ def build_section_prompt(contract, section, prev_summary, assigned_refs_detail, 
         f"字数预算: 约 {section['budget']} 词（±20%）",
         f"本节要点: {section.get('points') or '（见契约大纲）'}",
         "",
+        "硬性禁令（2026-09-07 增补, 违者由确定性门禁判负并触发重写）:",
+        "- 禁止输出任何内部占位符（如 [Evidence needed: …]、[TODO]、[待补充]）；"
+        "证据缺口用一句规范陈述句表达（如 '…remain to be established'）。",
+        "- 只输出正文, 不要输出 <!--SELFCHECK--> 之类自检块或任何流程注释。",
+        "- 图片 alt 文本中的拉丁学名必须用星号斜体（如 *H. sinensis*）。",
+        "",
         "## 范围声明（契约，不得超出）",
         contract.get("scope") or "（契约未填）",
         "",
@@ -545,10 +551,15 @@ def gate_section(proj, contract, section, text):
         issues.append({"severity": "P2", "type": "word_budget",
                        "msg": f"字数 {wc} 超出预算 {budget} 的 +10%/-20%"})
     # 4) 引用密度（导师审稿 M1: reference dumping）——单段 >8 个引用组 = 密度过高
-    cite_groups = len(re.findall(r"[\[\(](?:\d+(?:\s*[-,–—]\s*\d+)*\s*(?:;|,)?)(?:\s*\d+)*[\)\]]", text))
-    if cite_groups > 8:
+    #    2026-09-07 校准: 原按整节计数（综述体裁 9/9 必报警→全部 --accept, 门禁失去筛选力）,
+    #    改为按段落计数: 单个段落 >8 个引用组才算堆积（一句挂 12 引那种才是真 dumping）。
+    worst = 0
+    for para in re.split(r"\n{2,}", text):
+        worst = max(worst, len(re.findall(
+            r"[\[\(](?:\d+(?:\s*[-,–—]\s*\d+)*\s*(?:;|,)?)(?:\s*\d+)*[\)\]]", para)))
+    if worst > 8:
         issues.append({"severity": "P2", "type": "citation_density",
-                       "msg": f"本段 {cite_groups} 个引用组（上限 8）——reference dumping 信号, 建议精简为支撑性引用"})
+                       "msg": f"单个段落 {worst} 个引用组（单段上限 8）——reference dumping 信号, 建议精简为支撑性引用"})
     # 5) 段落首句主题句：非列表非代码块段落, 首句应包含核心名词（标题关键词/物种名）
     topic_words = set()
     for w in re.split(r"[^A-Za-z]", (section.get("title") or "")):
@@ -701,10 +712,12 @@ def gen_section(proj, sid, dry_run=False, accept=False, retry=1, accept_reason=N
                 break
             continue
         issues, passed = gate_section(proj, contract, sec, text)
-        sc_issues = _selfcheck_issues(sc) if constitution else []
-        if sc_issues:
-            issues = issues + sc_issues
-            passed = False
+        # 2026-09-07: 废除交付自检块强制门禁——模型自打勾经实测零效力
+        # （本项目 9 节自检全部打勾, 但正文仍含 6 处 [Evidence needed] 占位符）;
+        # 同类问题由确定性检查（mechanical_check/quality_check）覆盖, 不再依赖自觉。
+        if sc is not None and re.findall(r"- \[\s\]", sc):
+            issues.append({"severity": "P2", "type": "selfcheck_unchecked",
+                           "msg": "自检表存在未勾项——供参考, 不再拦截"})
         if passed or accept:
             break
         # ── 分级处理 ──
@@ -882,7 +895,8 @@ def gen_assemble(proj):
             continue
         f = _paths(proj)["sections"] / info.get("file", "")
         if f.exists():
-            parts.append(f.read_text(encoding="utf-8").strip())
+            # 2026-09-07: 拼装兜底剥离 <!--SELFCHECK--> 块（历史章节文件可能残留流程注释）
+            parts.append(_SELFCHECK_RE.sub("", f.read_text(encoding="utf-8")).strip())
             sid_of_part.append(s["sid"])
     if missing:
         return {"ok": False, "msg": f"尚有段落未完成: {missing}（全部接受后才拼装）"}

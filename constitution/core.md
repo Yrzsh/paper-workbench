@@ -43,3 +43,13 @@ Results/body subsections that map to no promise are cut or rewritten.
 ## 5. Fourth wall
 
 The manuscript never contains process language: no "as requested", "the reviewers", "in this draft", "we reorganized". The text reads as a finished submission.
+
+
+## Verifier honesty（验证者诚实律，2026-09-07 M4）
+
+- 异源验证：审查裁决与支撑工单裁决不得由生成该段文字的同一模型家族给出——由作者本人，
+  或换一个家族的执行者；工单「裁决人/模型」列如实填写，无法说明来源的裁决视为无效。
+- 凭据效力三级不可混用：机验（checker exit=pass）> 人判（作者确认，附原话/记录）> 快照（勾选时
+  的文件哈希）。汇报进度时按实际等级表述；把"已勾选/有凭据"说成"已验证"是虚报（E9/EviBound 同源教训：
+  检查器不可用 = 无证据）。
+- 判断不外包给运气：写不出机器验收脚本的检查点就是人判节点，交给人并记录，不得让 agent 代勾代判。

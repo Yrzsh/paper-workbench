@@ -1097,6 +1097,245 @@ def test_constitution():
     check("契约头部「类型:」解析为 paper_type", C2.get("paper_type") == "review")
 
 
+
+
+# ═══════════════════ P0 施工回归（2026-09-07 N1/N2/E9） ═══════════════════
+
+def test_verify_verdict_offline():
+    print("[31] N2 verify_bibtex 五档裁决（离线 mock）")
+    sys.path.insert(0, str(BASE))
+    import toolbox as tb
+    bib = (
+        "@article{a2020, title={Applied Microbiology}, author={Zhang, San and Li, Si}, "
+        "year={2020}, journal={Applied Microbiology}, doi={10.1/x}}\n"
+        "@article{b2021, title={B Title}, author={Wang, Wu}, year={2022}, journal={J}, doi={10.2/y}}\n"
+        "@article{c2023, title={C Title}, author={Cite, Ron}, year={2023}, doi={10.3/missing}}\n"
+        "@article{d2024, title={D Title}, year={2024}, doi={10.4/net}}\n"
+    )
+    good = {"doi": "10.1/x", "title": "Applied Microbiology", "year": 2020,
+            "authors": ["San Zhang", "Si Li"], "venue": "Applied Microbiology and Biotechnology"}
+    orig_fetch, orig_oa = tb.fetch_doi, tb._openalex_by_doi
+    try:
+        def fake_fetch(doi):
+            d = doi.lower()
+            if "10.1/x" in d:
+                return dict(good)
+            if "10.2/y" in d:
+                return {"doi": d, "title": "B Title", "year": 2021, "authors": ["Wu Wang"], "venue": "J"}
+            if "10.3/missing" in d:
+                return {"doi": d, "error": "HTTP Error 404: Not Found"}
+            return {"doi": d, "error": "The read operation timed out"}
+        tb.fetch_doi = fake_fetch
+        tb._openalex_by_doi = lambda doi: {"error": "404 not found"} if "missing" in doi else {"doi": doi}
+        res = {r["id"]: r for r in tb.verify_bibtex(bib)}
+        check("全字段匹配 → Exact", res.get("a2020", {}).get("verdict") == "Exact", str(res.get("a2020")))
+        check("年份坏 → Major + fields.year=bad",
+              res.get("b2021", {}).get("verdict") == "Major" and res.get("b2021", {}).get("fields", {}).get("year") == "bad",
+              str(res.get("b2021")))
+        check("双源 404 → Hallucinated", res.get("c2023", {}).get("verdict") == "Hallucinated", str(res.get("c2023")))
+        check("网络超时 → Pending", res.get("d2024", {}).get("verdict") == "Pending", str(res.get("d2024")))
+        check("Pending note 携带挂起计数", "存在挂起队列 1 条" in (res.get("d2024", {}).get("note") or ""),
+              str(res.get("d2024", {}).get("note")))
+        s = tb.verify_summary(list(res.values()))
+        check("verify_summary 计数正确",
+              s["total"] == 4 and s["exact"] == 1 and s["major"] == 1 and s["hallucinated"] == 1 and s["pending"] == 1,
+              str(s))
+    finally:
+        tb.fetch_doi, tb._openalex_by_doi = orig_fetch, orig_oa
+
+
+def test_evidence_credentials():
+    print("[32] N1 检查点证据凭据")
+    tmp = temp_dir("wb_ev_")
+    try:
+        code, out = run(["wb.py", "init", "凭据测试", "--dir", str(tmp)])
+        proj = next((p for p in tmp.iterdir() if (p / "state.json").exists()), None)
+        check("init 成功", code == 0 and proj is not None, out[-200:])
+        if proj is None:
+            return
+        run(["wb.py", "check", "research", "1", "--dir", str(proj)])
+        st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+        ev = st["stages"]["research"].get("evidence", [])
+        check("check 生成证据凭据", len(ev) == 1 and ev[0].get("n") == 1 and ev[0].get("artifact_hashes"), str(ev))
+        run(["wb.py", "check", "research", "1", "--uncheck", "--dir", str(proj)])
+        st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+        check("uncheck 移除凭据", not st["stages"]["research"].get("evidence"), str(st["stages"]["research"]))
+        # 构造存量态：checked 已勾满但无凭据 → doctor 提示 + stage 拦截 + --force 留痕可过
+        st["stages"]["research"]["checked"] = [1, 2, 3, 4, 5]
+        st["stages"]["research"]["evidence"] = []
+        (proj / "state.json").write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        code, out = run(["wb.py", "doctor", "--dir", str(proj)])
+        check("doctor 提示无证据凭据", "无证据凭据" in out, out[-300:])
+        code, out = run(["wb.py", "stage", "journal", "--dir", str(proj)])
+        check("缺凭据时 stage 被拦截", code != 0 and "证据凭据" in out, out[-300:])
+        code, out = run(["wb.py", "stage", "journal", "--dir", str(proj), "--force", "--reason", "冒烟:存量无凭据"])
+        check("--force 留痕可推进", code == 0 and "journal" in out, out[-300:])
+        st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+        check("force 记录在日志", any("force:" in (l.get("what") or "") for l in st.get("logs", [])), str(st.get("logs")[-3:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_gate_exception_aborts():
+    print("[33] E9 门禁检查器异常必须中止（不放行）")
+    import argparse
+    import contextlib
+    import io
+    sys.path.insert(0, str(BASE))
+    import importlib
+    import toolbox as tb
+    wb = importlib.import_module("wb")
+    tmp = temp_dir("wb_e9_")
+    try:
+        run(["wb.py", "init", "E9测试", "--dir", str(tmp)])
+        proj = next((p for p in tmp.iterdir() if (p / "state.json").exists()), None)
+        if proj is None:
+            check("E9 测试项目创建", False, "init 失败")
+            return
+        # 快进到 framework 阶段并勾满检查点（带凭据）
+        n_re = len(wb.read_checklist("research"))
+        for i in range(1, n_re + 1):
+            run(["wb.py", "check", "research", str(i), "--dir", str(proj)])
+        run(["wb.py", "stage", "journal", "--dir", str(proj)])
+        n_jo = len(wb.read_checklist("journal"))
+        for i in range(1, n_jo + 1):
+            run(["wb.py", "check", "journal", str(i), "--dir", str(proj)])
+        run(["wb.py", "stage", "framework", "--dir", str(proj)])
+        n_fw = len(wb.read_checklist("framework"))
+        for i in range(1, n_fw + 1):
+            # M1 后 framework.1 机验绑定 contribution_check，init 桩产物预期拒勾；
+            # 用 --force 越权留痕勾选，保证走到"检查器异常注入"这一步。
+            extra = ["--force", "--reason", "冒烟:桩产物预期机验失败"] if i == 1 else []
+            run(["wb.py", "check", "framework", str(i), "--dir", str(proj)] + extra)
+        # 注入检查器异常 → cmd_stage(draft) 必须非零退出且不落 done
+        orig_cc = tb.contribution_check
+        def boom(_p):
+            raise RuntimeError("模拟检查器崩溃")
+        tb.contribution_check = boom
+        buf = io.StringIO()
+        exit_code = 0
+        try:
+            args = argparse.Namespace(name="draft", dir=str(proj), force=False, reason=None)
+            with contextlib.redirect_stdout(buf):
+                try:
+                    wb.cmd_stage(args)
+                except SystemExit as se:
+                    exit_code = se.code if isinstance(se.code, int) else 1
+        finally:
+            tb.contribution_check = orig_cc
+        out = buf.getvalue()
+        check("门禁异常时非零退出", exit_code not in (0, None), str(exit_code))
+        check("输出含 中止 不放行提示", "中止" in out and "不放行" in out, out[-300:])
+        st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+        check("状态未被污染(仍在 framework)", st["stage"] == "framework" and not st["stages"]["framework"]["done"], str(st["stage"]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+
+
+def test_machine_checkers():
+    print("[34] M1 机验凭据（checker 绑定 / 越权 / 陈旧检测）")
+    import argparse
+    import contextlib
+    import io
+    import importlib
+    sys.path.insert(0, str(BASE))
+    import toolbox as tb
+    wb = importlib.import_module("wb")
+    tmp = temp_dir("wb_m1_")
+    try:
+        run(["wb.py", "init", "机验测试", "--dir", str(tmp)])
+        proj = next((p for p in tmp.iterdir() if (p / "state.json").exists()), None)
+        check("项目创建", proj is not None)
+        if proj is None:
+            return
+        ns = argparse.Namespace(stage="framework", n=1, uncheck=False, force=False, reason=None, dir=str(proj))
+        buf = io.StringIO()
+        code = 0
+        with contextlib.redirect_stdout(buf):
+            try:
+                wb.cmd_check(ns)
+            except SystemExit as se:
+                code = se.code if isinstance(se.code, int) else 1
+        out = buf.getvalue()
+        check("机验未过拒绝勾选", code != 0 and "机验未通过" in out, out[-300:])
+        # checker 通过（monkeypatch 返回空）→ 凭据带 checker_exit=pass
+        orig = tb.contribution_check
+        try:
+            tb.contribution_check = lambda p: []
+            with contextlib.redirect_stdout(io.StringIO()):
+                wb.cmd_check(ns)
+            st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+            ev = [e for e in st["stages"]["framework"]["evidence"] if e.get("n") == 1]
+            check("机验通过凭据 checker_exit=pass",
+                  bool(ev) and ev[0].get("mode") == "machine" and ev[0].get("checker_exit") == "pass", str(ev))
+        finally:
+            tb.contribution_check = orig
+        # 伪造陈旧凭据 → doctor 告警 + 凭据构成行
+        st = json.loads((proj / "state.json").read_text(encoding="utf-8"))
+        st["stages"]["framework"]["checked"] = [1]
+        st["stages"]["framework"]["evidence"] = [
+            {"n": 1, "ts": "x", "mode": "machine", "checker": "gone_fn", "checker_exit": "pass"}]
+        (proj / "state.json").write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+        code, out = run(["wb.py", "doctor", "--dir", str(proj)])
+        check("陈旧机验凭据告警", "陈旧" in out, out[-300:])
+        check("凭据构成统计行", "凭据构成" in out, out[-200:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_stats_freeze_gate():
+    print("[35] M2 统计配置冻结（登记/漂移/不适用）")
+    sys.path.insert(0, str(BASE))
+    import toolbox as tb
+    tmp = temp_dir("wb_stats_")
+    try:
+        fw = tmp / "framework"
+        fw.mkdir()
+        plan = fw / "statistics-plan.md"
+        plan.write_text("# 统计计划\n\n## 配置冻结区\n\n| 显著性判据 | α=0.05 |\n\n## 变更规则\n\nx\n",
+                        encoding="utf-8")
+        check("未冻结 P2 提醒", any(x["type"] == "stats_not_frozen" for x in tb.stats_freeze(tmp, "check")))
+        tb.stats_freeze(tmp, "freeze")
+        check("冻结后无漂移", not [x for x in tb.stats_freeze(tmp, "check") if x["severity"] in ("P0", "P1")])
+        plan.write_text(plan.read_text(encoding="utf-8").replace("0.05", "0.10"), encoding="utf-8")
+        check("回改被拦 P1", any(x["type"] == "stats_freeze_drift" for x in tb.stats_freeze(tmp, "check")))
+        plan.write_text("# 统计计划\n\n不适用：纯方法综述。\n\n## 配置冻结区\n\nx\n", encoding="utf-8")
+        check("不适用静默跳过", tb.stats_freeze(tmp, "check") == [])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_support_verify():
+    print("[36] M3 支撑工单完整性校验（离线）")
+    sys.path.insert(0, str(BASE))
+    import importlib
+    sc = importlib.import_module("support_check")
+    tmp = temp_dir("wb_sup_")
+    try:
+        check("缺工单报 P1", any(i["severity"] == "P1" and i["type"] == "workbook_missing"
+                                for i in sc.verify(tmp)))
+        rd = tmp / "review"
+        rd.mkdir()
+        (rd / "citation-support.md").write_text(
+            "# 引用-论断支撑工单\n\n"
+            "| # | 区 | claim | 引用键 | 摘要 | 裁决 | 证据句回链 | 裁决人/模型 |\n"
+            "|---|----|----|----|----|----|----|----|\n"
+            "| 1 | 摘要 | X does Y [1]. | cite1 | abstract | ⬜ supported / partial / unsupported | ⬜ | ⬜ |\n"
+            "| 2 | 结论 | Z works [2]. | cite2 | abstract | unsupported | ⬜ | author |\n"
+            "| 3 | 摘要 | W ok [3]. | cite3 | 待补(抓取失败) | partial |  | author |\n",
+            encoding="utf-8")
+        types = [(i["severity"], i["type"]) for i in sc.verify(tmp)]
+        check("未填裁决 P1", ("P1", "verdict_unfilled") in types, str(types))
+        check("unsupported 论断 P0", ("P0", "unsupported_claim") in types, str(types))
+        check("缺证据句 P1", ("P1", "evidence_missing") in types, str(types))
+        check("摘要待补 P1", ("P1", "abstract_pending") in types, str(types))
+        check("裁决人未填 P1", ("P1", "judge_unfilled") in types, str(types))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     print("Paper Workbench Smoke Test")
     print("=" * 40)
@@ -1129,6 +1368,12 @@ def main():
     test_rebuttal()
     test_litmap()
     test_constitution()
+    test_verify_verdict_offline()
+    test_evidence_credentials()
+    test_gate_exception_aborts()
+    test_machine_checkers()
+    test_stats_freeze_gate()
+    test_support_verify()
     test_mcp_server()
     test_web_server()
     print("=" * 40)
