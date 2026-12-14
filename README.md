@@ -1,9 +1,11 @@
+**中文** | [English](README_EN.md)
+
 # Paper Workbench
 
+[![CI](https://github.com/Yrzsh/paper-workbench/actions/workflows/ci.yml/badge.svg)](https://github.com/Yrzsh/paper-workbench/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Release](https://img.shields.io/badge/release-v2.0.0-blue)](https://github.com/Yrzsh/paper-workbench/releases/tag/v2.0.0)
-![Tests](https://img.shields.io/badge/smoke%20tests-135%2F135-brightgreen)
+[![Release](https://img.shields.io/badge/release-v2.1.0-blue)](https://github.com/Yrzsh/paper-workbench/releases/tag/v2.1.0)
 
 **AI 干体力活，机器把守验证，关键判断留给人。**
 *AI does the legwork; deterministic gates enforce integrity; judgment stays with humans.*
@@ -21,7 +23,7 @@ Paper Workbench 的答案是把属性分成两类分别对待：
 - **机器可判定的**（引用真实性、字段匹配、数据回链、配置漂移、产物完整性）→ 交给确定性代码，做成硬门禁；
 - **需要判断的**（新意、结论分寸、方法适切性）→ 诚实交给人，但把人的判断成本压到最低（机器备证据、开工单、把关填写完整性）。
 
-### 核心机制（v2.0.0）
+### 核心机制（v2.1.0）
 
 | 机制 | 做什么 |
 |---|---|
@@ -32,8 +34,9 @@ Paper Workbench 的答案是把属性分成两类分别对待：
 | **引用-论断支撑工单** | 摘要/结论区每条带引用的论断生成工单（附来源摘要），由作者或**与写作异源的模型**逐条裁决；不支撑（unsupported）直接拦截投稿 |
 | **审查流水线** | review 阶段 8 步：Claim 审计 / 引用核验 / 统计审计 / 三视角模拟审稿 / 结构审计 / 润色 / 格式 preflight / 原创性，问题按 P0/P1/P2 分级，P0/P1 未清零不得 submit |
 | **防绕过台账** | 所有工具调用落账（`data/tool_ledger.jsonl`），`process_audit` 用修改时间比对暴露"绕过工具链的直接修改" |
+| **反防御性写作技能** | v2.1.0 内置 `skills/anti-defensive-writing/SKILL.md`（同步接入 `quality_rules.md` 与 `skill_routing.md`），以「只删姿态，不删事实；主张强度不得超过证据」剔除 D1–D9 防御性写法 |
 
-> 实测记录见 v2.0.0 Release 页：真实项目 87 条参考文献
+> 实测记录见 [v2.0.0 Release 页](https://github.com/Yrzsh/paper-workbench/releases/tag/v2.0.0) 与 [v2.1.0 更新日志](CHANGELOG.md)：真实项目 87 条参考文献
 > 经升级后核验抓出 5 处年份/期刊级字段偏差——这类错误曾以 "verified ✅" 状态漏过人工评审。
 
 ## 开始使用
@@ -47,7 +50,7 @@ Paper Workbench 的答案是把属性分成两类分别对待：
 帮我安装并上手 Paper Workbench（开源论文写作流水线，纯 Python 标准库核心）：
 1. 下载 https://github.com/Yrzsh/paper-workbench （有 git 就 clone，没有就 Download ZIP 解压）；
 2. 确认 python --version 是 3.10 以上，没有就装一个并加入 PATH；
-3. 在解压目录里运行 python smoke_test.py，应显示 PASS: 135  FAIL: 0；
+3. 在解压目录里运行 python smoke_test.py，应显示 PASS: 136  FAIL: 0；
 4. 运行 python register_mcp.py，把工作台工具注册到你的 MCP 环境；
 5. 用题目初始化项目：python wb.py init "我的论文题目"，然后按 python wb.py next 的指引
    逐阶段推进：文献调研 → 定期刊 → 搭框架 → 写作 → 审查 → 投稿。
@@ -111,7 +114,7 @@ python wb.py next
 |---|---|
 | `'python' 不是内部或外部命令` | 安装 Python 时没勾 Add to PATH，重新安装并勾选 |
 | 引用核验/检索显示 `Pending` 或超时 | 本机网络访问不到国外学术接口，不影响其他功能，可稍后重跑 |
-| 想确认一切正常 | 终端运行 `python smoke_test.py`，看到 `PASS: 135  FAIL: 0` 即安装完好 |
+| 想确认一切正常 | 终端运行 `python smoke_test.py`，看到 `PASS: 136  FAIL: 0` 即安装完好 |
 
 项目本身就是你的一个文件夹：`research/ journal/ framework/ data/ manuscript/ review/ submit/`
 外加 `STATE.md`（人类可读进度，每个检查点标注凭据等级）。数据全程留在本机，工作台不上传任何内容。
@@ -164,11 +167,12 @@ vancouver/T&F-NLM 内置，首次使用自动下载样式）由 `refs_pipeline.p
 
 ## 开发与维护
 
-- 冒烟回归：`python smoke_test.py`（编译、状态机、凭据、门禁异常注入、引用裁决、冻结漂移、工单、Web/MCP 起服）
+- 冒烟回归：`python smoke_test.py`（离线 136 项检查：编译、状态机、凭据、门禁异常注入、引用裁决、冻结漂移、工单、Web/MCP 起服），并通过 [GitHub Actions CI](https://github.com/Yrzsh/paper-workbench/actions/workflows/ci.yml) 在 Linux 与 Windows（Python 3.10–3.12）自动验证
 - 流程协议权威源：`flow.md`；写作宪法：`constitution/`（生成时注入，含验证者诚实律）；
-  质量准则：`quality_rules.md`；经验沉淀：`lessons.md`
+  质量准则：`quality_rules.md`；技能路由：`skill_routing.md`；经验沉淀：`lessons.md`
 - 约定：历史快照一律 `git commit`（禁 .bak）；一次性脚本进 `scripts/_archive/`；
   新工具优先独立模块，经 `wb.py`/`toolbox.py` 注册薄委托
+- 社区与安全规范：[变更日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [安全策略](SECURITY.md)
 
 ## License
 

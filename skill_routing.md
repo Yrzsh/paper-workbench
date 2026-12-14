@@ -10,8 +10,8 @@
 | research 文献调研 | 工作台内置工具链（五源检索 + CrossRef/refs_pipeline 核验）；选题阶段可选 `wb.py litmap`（文献地图辅助选 gap，不计入门禁） | academic-researcher 的分析框架（仅作思路） | 用通用助手技能替代核验工具 |
 | journal 期刊调研 | `journal/chosen.md`（官方指南摘要为唯一权威）；期刊库条目（如有） | — | 套用其他期刊技能（如 sci-* 的 Science 预算） |
 | framework 框架 | `templates/outline-review.md` + `quality_rules.md` | write-scientific-manuscript/section-logic（每节回答一个问题） | — |
-| draft 写作 | `quality_rules.md` + `build_stage_prompt` 内置约束；长文/多图表稿件优先走 `staged_gen`（`wb.py generate`，契约先行+段级门禁） | scientific-writing（writing_principles）；scientific-prose-style | 同时启用两套写作风格技能；长文一次性整篇生成 |
-| review 审查 | `toolbox.quality_check` + review-auto 流水线（唯一裁决者） | scientific-writing/reporting_guidelines（扩充检查项时参考） | 以技能建议推翻门禁判定 |
+| draft 写作 | `quality_rules.md` + `build_stage_prompt` 内置约束；长文/多图表稿件优先走 `staged_gen`（`wb.py generate`，契约先行+段级门禁） | scientific-writing（writing_principles）；scientific-prose-style；`anti-defensive-writing`（`skills/anti-defensive-writing/SKILL.md`，辅助层：成稿后去防御性姿态，只删姿态不删事实） | 同时启用两套写作风格技能；长文一次性整篇生成 |
+| review 审查 | `toolbox.quality_check` + review-auto 流水线（唯一裁决者） | scientific-writing/reporting_guidelines（扩充检查项时参考）；`anti-defensive-writing`（第 6 步润色与姿态自查） | 以技能建议推翻门禁判定 |
 | submit 投稿 | `journal/chosen.md` 格式要求 + `submit/checklist.md`；审稿后回复：工作台内置 `wb.py rebuttal`（主，逐条回复草稿，策略与语气由人定） | sci-submission 的清单思路（仅思路）；sci-rebuttal（仅参考） | 照搬 Science 格式预算 |
 
 ## 冲突裁决顺序
@@ -29,6 +29,7 @@
 - [ ] 从 `scientific-writing/figures_tables.md` 摘取表格/图生成规范进 `quality_rules.md`（防表格源损坏类事故）
 - [ ] 从 `scientific-writing/editor-first-impression.md` 摘取要点，用于预批提案/cover letter 模板优化
 - [x] 分批生成一/二/三期全部落地（2026-08-22）：一期契约+分段+门禁；二期程序化表格+摘要后置；三期 paper-staged-gen 技能已部署（~/.dsh/skills/）+ DSH Agent 委托编排（generate delegate）+ Web 段级进度面板（/api/gen/*）。draft 阶段长文写作默认走本管线
+- [x] 反防御性写作辅助层落地（2026-12-14）：内置 `skills/anti-defensive-writing/SKILL.md`（D1–D9 分类 + 证据边界铁律 + 交稿前 7 项自查），同步接入 `quality_rules.md` 与 `draft`/`review` 阶段辅助路由（回应 Issue #1）
 
 
 ## 绘图后端路由（Origin / nature-figure）

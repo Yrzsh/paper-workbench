@@ -1,0 +1,26 @@
+name: Feature Request / 功能建议
+description: Propose a new checker, writing skill, MCP tool, or workflow improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature or improvement summary / 需求简述
+      description: What capability, skill, or deterministic check would you like added?
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Use case / 使用场景
+      description: What problem in academic writing, review, or verification does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design (optional) / 实现思路（可选）
+      description: Which stage (`research`/`journal`/`framework`/`draft`/`review`/`submit`), checker, or skill should integrate this?
+    validations:
+      required: false

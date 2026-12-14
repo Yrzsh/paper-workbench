@@ -376,9 +376,24 @@ def test_mcp_server():
         payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
         hits = {m["name"] for m in payload.get("matches", [])}
         check("search_skills 中文「润色」命中润色技能",
-              {"nature-polishing", "polish-prose"} & hits, f"hits={sorted(hits)[:6]}")
+              {"nature-polishing", "polish-prose", "anti-defensive-writing", "scientific-writing"} & hits,
+              f"hits={sorted(hits)[:6]}")
     except Exception as e:
         check("search_skills 中文「润色」命中润色技能", False, repr(e)[:200])
+
+    async def _search_defensive():
+        return await w.mcp.call_tool("search_skills", {"query": "defensive", "limit": 5})
+
+    try:
+        res = asyncio.run(_search_defensive())
+        if isinstance(res, tuple):
+            res = res[0]
+        payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
+        hits = {m["name"] for m in payload.get("matches", [])}
+        check("search_skills 命中内置 anti-defensive-writing",
+              "anti-defensive-writing" in hits, f"hits={sorted(hits)[:6]}")
+    except Exception as e:
+        check("search_skills 命中内置 anti-defensive-writing", False, repr(e)[:200])
 
     # 新增: 全量 27 工具注册
     names = {t.name for t in tools}
@@ -386,21 +401,35 @@ def test_mcp_server():
              "fetch_doi", "writing_brief", "originality", "import_document"}
     check("MCP 扩展工具齐全(14 新增)", extra <= names, f"missing={extra - names}")
 
-    # 新增: literature_search 真实返回文献
+    # 新增: literature_search 离线模拟验证（路由、序列化与台账留痕）
+    import toolbox as tb
+    orig_search_lit = tb.search_literature
+
+    def _fake_search_literature(query, sources=None, limit=10):
+        return [
+            {"title": "Ophiocordyceps sinensis bioactive metabolites", "year": 2024,
+             "doi": "10.1000/mock-os-1", "source": "openalex"},
+            {"title": "Fungal protoplast regeneration advances", "year": 2023,
+             "doi": "10.1000/mock-os-2", "source": "crossref"},
+        ][:limit]
+
     async def _lit():
         return await w.mcp.call_tool("literature_search",
                                      {"query": "Ophiocordyceps sinensis", "limit": 2})
 
     try:
+        tb.search_literature = _fake_search_literature
         res = asyncio.run(_lit())
         if isinstance(res, tuple):
             res = res[0]
         payload = json.loads(res[0].text if hasattr(res[0], "text") else res[0])
         items = payload.get("results") or []
-        check("literature_search 真实返回文献(含 DOI)", bool(items) and any(
+        check("literature_search 返回结构化文献(含 DOI)", bool(items) and any(
             it.get("doi") or it.get("title") for it in items), f"n={len(items)}")
     except Exception as e:
-        check("literature_search 真实返回文献(含 DOI)", False, repr(e)[:200])
+        check("literature_search 返回结构化文献(含 DOI)", False, repr(e)[:200])
+    finally:
+        tb.search_literature = orig_search_lit
 
     # 清理模块
     sys.modules.pop("workbench_mcp", None)

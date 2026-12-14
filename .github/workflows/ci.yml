@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
+jobs:
+  core-stdlib:
+    name: Core Stdlib (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Compile core modules (stdlib only)
+        run: >
+          python -m py_compile wb.py toolbox.py data2paper.py desktop.py
+          web/server.py web/ai_client.py web/charts.py
+          skill_channel.py subagent_writer.py parallel_gen.py workbench_mcp.py
+
+      - name: Verify stdlib state machine & evidence credentials
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import subprocess, sys, tempfile
+          from pathlib import Path
+
+          with tempfile.TemporaryDirectory() as td:
+              subprocess.run([sys.executable, "wb.py", "init", "ci-smoke", "--dir", td], check=True)
+              proj = next(Path(td).iterdir())
+              subprocess.run([sys.executable, "wb.py", "status", "--dir", str(proj)], check=True)
+              for i in range(1, 6):
+                  subprocess.run([sys.executable, "wb.py", "check", "research", str(i), "--dir", str(proj)], check=True)
+              subprocess.run([sys.executable, "wb.py", "stage", "journal", "--dir", str(proj)], check=True)
+              subprocess.run([sys.executable, "wb.py", "doctor", "--dir", str(proj)], check=True)
+          print("core-stdlib state machine verified")
+          EOF
+
+  smoke-suite:
+    name: Smoke Suite (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.11", "3.12"]
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install headless test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install matplotlib numpy pandas scipy seaborn openpyxl bibtexparser python-docx pdfplumber pymupdf pypandoc-binary mcp
+
+      - name: Run full offline smoke test suite
+        run: python smoke_test.py

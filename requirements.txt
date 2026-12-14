@@ -22,6 +22,7 @@ language-tool-python>=2.7
 # ===== 文档导入 / 导出 =====
 python-docx>=0.8        # docx 直读 / 导出模板
 pdfplumber>=0.7         # pdf 直读
+pymupdf>=1.23           # pdf 合成/解析（import-pdf 冒烟测试）
 reportlab>=3.6          # PDF 导出(基于 reportlab 的路由)
 pypandoc>=1.7           # docx 导出(pandoc)+ pypandoc-binary 可选
 

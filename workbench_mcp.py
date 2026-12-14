@@ -141,6 +141,7 @@ _TASK_ZH_EN = {
     "综述": ["review", "survey", "literature"],
     "论证": ["argument", "evidence", "claim"],
     "实验": ["experiment", "reproducibility", "artifact"],
+    "防御": ["defensive", "hedge", "hedging", "polish", "prose"],
 }
 
 
@@ -177,9 +178,26 @@ def _build_skill_index(force=False):
         if m:
             name = m.group(1).strip().strip('"\'')
         desc = ""
-        m = re.search(r"^description:\s*(.+)$", head, re.M)
-        if m:
-            desc = m.group(1).strip().strip('"\'')
+        lines = head.splitlines()
+        for idx, line in enumerate(lines):
+            m = re.match(r"^description:\s*(.*)$", line)
+            if not m:
+                continue
+            val = m.group(1).strip()
+            if val in (">", "|", ">-", "|-"):
+                parts = []
+                for cont in lines[idx + 1:]:
+                    if not cont.strip():
+                        if parts:
+                            break
+                        continue
+                    if not cont[0].isspace():
+                        break
+                    parts.append(cont.strip())
+                desc = " ".join(parts)
+            else:
+                desc = val.strip('"\'')
+            break
         skills.append({"name": name, "dir": d.name, "description": desc})
     try:
         SKILL_INDEX.parent.mkdir(parents=True, exist_ok=True)

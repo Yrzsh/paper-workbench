@@ -1,0 +1,40 @@
+name: Bug Report / 问题反馈
+description: Report a bug or unexpected gate/CLI/MCP behavior in Paper Workbench.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please run `python smoke_test.py` if possible and share what happened.
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug / 问题描述
+      description: Clear description of what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. Run `python wb.py ...`
+        2. See error ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / 环境信息
+      description: OS, Python version (`python --version`), and how you ran it (CLI / Web UI / Codex MCP).
+      placeholder: "Windows 11 / Ubuntu 24.04, Python 3.12, CLI"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output or `smoke_test.py` result / 报错信息
+      render: text
+    validations:
+      required: false
