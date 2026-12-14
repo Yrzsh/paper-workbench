@@ -33,7 +33,7 @@ python-pptx>=0.6.21
 pywebview>=4.0
 
 # ===== 跨生态 MCP 服务 (workbench_mcp / origin_mcp_server) =====
-mcp>=1.0                # Model Context Protocol Python SDK
+mcp>=1.0,<2             # Model Context Protocol Python SDK (v1 FastMCP API)
 
 # ===== 打包独立 exe (可选) =====
 pyinstaller>=5.0

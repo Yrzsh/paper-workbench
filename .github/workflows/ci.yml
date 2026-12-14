@@ -80,7 +80,7 @@ jobs:
       - name: Install headless test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install matplotlib numpy pandas scipy seaborn openpyxl bibtexparser python-docx pdfplumber pymupdf pypandoc-binary mcp
+          pip install matplotlib numpy pandas scipy seaborn openpyxl bibtexparser python-docx pdfplumber pymupdf pypandoc-binary "mcp>=1.0,<2"
 
       - name: Run full offline smoke test suite
         run: python smoke_test.py

@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **`quality_rules.md` & `skill_routing.md`**: Integrated the `anti-defensive-writing` auxiliary rule and `draft`/`review` stage routing entries.
 - **`workbench_mcp.py`**: Added `"防御"` query expansion keywords and multiline YAML frontmatter `description:` parsing in `_build_skill_index()`.
 - **`smoke_test.py`**: Made `test_mcp_server()` clean-clone safe and genuinely offline (checks bundled `anti-defensive-writing` discovery and mocks `toolbox.search_literature` offline, bringing total checks to 136).
-- **`requirements.txt`**: Documented `pymupdf>=1.23` for `import-pdf` / smoke tests.
+- **`requirements.txt`**: Documented `pymupdf>=1.23` for `import-pdf` / smoke tests and pinned `mcp>=1.0,<2` for FastMCP v1 compatibility.
 - **`README.md`**: Replaced the static test badge with the live GitHub Actions CI status badge and linked release/community documentation.
 
 ## [2.0.0] - 2026-09-07
